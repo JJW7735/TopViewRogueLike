@@ -208,6 +208,10 @@ struct FRLRunSaveData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Run")
 	float RunSoulsFraction = 0.0f;
 
+	// 런 도중(1-B 보스 상자 등) 이미 TotalSouls로 정산한 영혼 누계 (결과창 "이번 런 획득 영혼" 표시용)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Run")
+	int32 BankedRunSouls = 0;
+
 	// 저장 시점에 필드에 남아 있던 미개봉 보상 상자 목록
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Reward")
 	TArray<FRLUnopenedChestSaveData> UnopenedChests;
@@ -219,6 +223,10 @@ struct FRLRunSaveData
 	// 저장 시점에 화면에 떠 있던 레벨업 보상 카드 목록 (이어하기 시 동일 카드 복원용)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Reward")
 	TArray<FRLRewardData> PendingLevelUpRewards;
+
+	// 이번 런 버프 획득 기록 (인벤토리 버프 탭 이어하기 복원용)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Reward")
+	TArray<FRLAcquiredReward> AcquiredRewards;
 
 	// 저장된 일시
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Run")

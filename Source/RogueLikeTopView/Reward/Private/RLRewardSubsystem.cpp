@@ -261,6 +261,12 @@ void URLRewardSubsystem::ResetAcquiredRewards()
 	OnAcquiredRewardsChanged.Broadcast();
 }
 
+void URLRewardSubsystem::RestoreAcquiredRewards(const TArray<FRLAcquiredReward>& InRewards)
+{
+	AcquiredRewards = InRewards;
+	OnAcquiredRewardsChanged.Broadcast();
+}
+
 void URLRewardSubsystem::BuildDefaultRewardPool()
 {
 	RewardPool.Reset();

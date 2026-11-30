@@ -114,6 +114,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Save|Run|Souls")
 	void AddRunSouls(int32 Amount);
 
+	/** 런을 끝내지 않고 현재 RunSouls를 TotalSouls로 정산 (1-B 보스 상자 등). 결과창 표시용 누계는 유지 */
+	UFUNCTION(BlueprintCallable, Category = "Save|Run|Souls")
+	void BankRunSoulsToMeta();
+
 	/** 배율이 적용된 실수 영혼량을 소수점 잔여분까지 누적해 정수로 지급 (예: 2 × 1.15 = 2.3 → 잔여 0.3 누적) */
 	UFUNCTION(BlueprintCallable, Category = "Save|Run|Souls")
 	int32 AddRunSoulsFloat(float ExactAmount);

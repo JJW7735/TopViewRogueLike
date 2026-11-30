@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
@@ -53,6 +53,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Reward|History")
 	void ResetAcquiredRewards();
 
+	/** 세이브에서 읽은 획득 기록으로 교체합니다. (이어하기/스테이지 이동 시 URLSaveSubsystem이 호출) */
+	void RestoreAcquiredRewards(const TArray<FRLAcquiredReward>& InRewards);
+
 	/** 획득 기록에 남길 보상인지 (체력 회복처럼 일회성 효과만 있는 보상은 false) */
 	UFUNCTION(BlueprintPure, Category = "Reward|History")
 	static bool IsPersistentReward(const FRLRewardData& Reward);
@@ -74,7 +77,7 @@ protected:
 	TArray<FRLRewardData> RewardPool;
 
 	// 이번 판 획득 기록. GameInstance 서브시스템이라 스테이지 이동(OpenLevel)에도 유지된다.
-	// 세이브에는 저장하지 않음 (이어하기 시 빈 목록) — FRLRunSaveData 연동은 세이브 시스템 정리 후 진행 예정
+	// 이어하기용으로 FRLRunSaveData::AcquiredRewards에도 저장된다.
 	UPROPERTY()
 	TArray<FRLAcquiredReward> AcquiredRewards;
 

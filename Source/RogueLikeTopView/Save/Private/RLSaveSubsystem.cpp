@@ -16,6 +16,7 @@
 #include "RLShopSubsystem.h"
 #include "RLRewardChest.h"
 #include "RLPlayerController.h"
+#include "RLRewardSubsystem.h"
 
 void URLSaveSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -211,7 +212,8 @@ bool URLSaveSubsystem::ApplyRunDataToPlayer(ARLCharacter* PlayerCharacter)
 void URLSaveSubsystem::ClearActiveRun(bool bBankSoulsToMeta)
 {
 	// 이번 런 정산 영혼 기록 (게임오버 UI 결과창 조회용)
-	LastSettledRunSouls = CurrentRunData.RunSouls;
+	const int32 PrevRunSouls = CurrentRunData.RunSouls;
+	LastSettledRunSouls = PrevRunSouls + CurrentRunData.BankedRunSouls;
 
 	if (bBankSoulsToMeta && CurrentRunData.RunSouls > 0)
 	{
@@ -222,13 +224,15 @@ void URLSaveSubsystem::ClearActiveRun(bool bBankSoulsToMeta)
 	CurrentRunData.bIsStageCleared = false;
 	CurrentRunData.RunSouls = 0;
 	CurrentRunData.RunSoulsFraction = 0.0f;
+	CurrentRunData.BankedRunSouls = 0;
 	CurrentRunData.UnopenedChests.Empty();
 	CurrentRunData.PendingLevelUpRewardCount = 0;
 	CurrentRunData.PendingLevelUpRewards.Empty();
+	CurrentRunData.AcquiredRewards.Empty();
 	bPendingRunApply = false;
-	if (LastSettledRunSouls > 0)
+	if (PrevRunSouls > 0)
 	{
-		OnRunSoulsChanged.Broadcast(0, -LastSettledRunSouls);
+		OnRunSoulsChanged.Broadcast(0, -PrevRunSouls);
 	}
 
 	if (URLShopSubsystem* ShopSub = URLShopSubsystem::Get(this))
@@ -576,11 +580,23 @@ int32 URLSaveSubsystem::AddRunSoulsFloat(float ExactAmount)
 	return WholeSouls;
 }
 
+void URLSaveSubsystem::BankRunSoulsToMeta()
+{
+	const int32 EarnedSouls = CurrentRunData.RunSouls;
+	if (EarnedSouls > 0)
+	{
+		AddTotalSouls(EarnedSouls);
+		CurrentRunData.BankedRunSouls += EarnedSouls;
+		AddRunSouls(-EarnedSouls);
+	}
+}
+
 void URLSaveSubsystem::ResetRunSouls()
 {
 	const int32 PrevSouls = CurrentRunData.RunSouls;
 	CurrentRunData.RunSouls = 0;
 	CurrentRunData.RunSoulsFraction = 0.0f;
+	CurrentRunData.BankedRunSouls = 0;
 
 	if (PrevSouls != 0)
 	{
@@ -1020,6 +1036,12 @@ void URLSaveSubsystem::GatherPlayerData(ARLCharacter* PlayerCharacter, FRLRunSav
 	// 5. 미선택 레벨업 보상 카드 수집
 	OutData.PendingLevelUpRewardCount = PlayerCharacter->GetPendingLevelUpRewardCount();
 	OutData.PendingLevelUpRewards = PlayerCharacter->GetActiveLevelUpRewardOptions();
+
+	// 6. 버프 획득 기록 수집
+	if (URLRewardSubsystem* RewardSys = URLRewardSubsystem::GetRewardSubsystem(PlayerCharacter))
+	{
+		OutData.AcquiredRewards = RewardSys->GetAcquiredRewards();
+	}
 }
 
 void URLSaveSubsystem::ApplyPlayerData(ARLCharacter* PlayerCharacter, const FRLRunSaveData& InData)
@@ -1160,6 +1182,12 @@ void URLSaveSubsystem::ApplyPlayerData(ARLCharacter* PlayerCharacter, const FRLR
 	if (InData.PendingLevelUpRewardCount > 0)
 	{
 		PlayerCharacter->RestorePendingLevelUpRewards(InData.PendingLevelUpRewardCount, InData.PendingLevelUpRewards);
+	}
+
+	// 5-1. 버프 획득 기록 복원 (인벤토리 버프 탭)
+	if (URLRewardSubsystem* RewardSys = URLRewardSubsystem::GetRewardSubsystem(PlayerCharacter))
+	{
+		RewardSys->RestoreAcquiredRewards(InData.AcquiredRewards);
 	}
 
 	// 6. 미개봉 보상 상자 복원 (이미 같은 위치에 미개봉 상자가 있으면 중복 스폰 방지)

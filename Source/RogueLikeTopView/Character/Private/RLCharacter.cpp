@@ -401,10 +401,9 @@ void ARLCharacter::HandleDeath()
     {
         if (URLSaveSubsystem* SaveSys = URLSaveSubsystem::Get(this))
         {
-            // ★ HandlePlayerDeath() 안에서 ClearActiveRun(true)이 RunSouls를 0으로 리셋하므로,
-            //   그 전에 값을 먼저 읽어서 게임오버 화면에 넘겨준다.
-            SoulsEarnedThisRun = SaveSys->GetRunSouls();
+            // ★ ClearActiveRun(true)이 RunSouls를 0으로 리셋하므로, 정산 기록(LastSettledRunSouls)을 읽어 게임오버 화면에 넘겨준다.
             SaveSys->HandlePlayerDeath();
+            SoulsEarnedThisRun = SaveSys->GetLastSettledRunSouls(); // 1-B에서 미리 정산한 영혼 포함
         }
     }
 

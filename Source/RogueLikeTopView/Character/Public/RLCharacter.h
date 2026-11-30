@@ -443,7 +443,7 @@ protected:
 	UFUNCTION()
 	void HandleLevelUp(int32 NewLevel);
 
-	// ★ SoulsEarnedThisRun: 이번 런에서 모은 영혼(RunSouls). HandleDeath()에서 RunSouls가
+	// ★ SoulsEarnedThisRun: 이번 런에서 모은 영혼(1-B 등에서 미리 정산한 분량 포함). HandleDeath()에서 RunSouls가
 	//   0으로 리셋되기 전에 미리 읽어서 넘겨준다 — 게임오버 화면에서 GetRunSouls()를 직접
 	//   호출하면 이미 0이 된 뒤라 항상 +0으로 보이던 문제 때문에 추가됨.
 	UFUNCTION(BlueprintImplementableEvent, Category = "Death")
