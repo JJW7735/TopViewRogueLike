@@ -36,7 +36,7 @@ protected:
 	virtual void ActivateSkill() override;
 };
 
-// 돌진 (Dash): 짧게 전진 + 박스 히트
+// 돌진 (Dash): 짧게 전진하며 경로상의 적을 실시간으로 1회씩 타격
 UCLASS()
 class ROGUELIKETOPVIEW_API URLGA_Skill_Dash : public URLGameplayAbility_Skill
 {
@@ -44,6 +44,16 @@ class ROGUELIKETOPVIEW_API URLGA_Skill_Dash : public URLGameplayAbility_Skill
 
 protected:
 	virtual void ActivateSkill() override;
+	virtual void TickSkill(float DeltaTime) override;
+
+private:
+	void SweepDashPath(const FVector& FromLocation, const FVector& ToLocation);
+
+	float DashElapsed = 0.0f;
+	float DashDuration = 0.15f;
+	FVector LastSweepLocation = FVector::ZeroVector;
+	FRLDamageData CachedDamageData;
+	TSet<TWeakObjectPtr<AActor>> HitActorsThisDash;
 };
 
 // 버프 (Buff): 이동속도 증가 Duration GE (시간이 지나면 GAS가 알아서 해제)

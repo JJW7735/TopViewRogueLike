@@ -10,7 +10,9 @@
 #include "RLGameplayTags.h"
 #include "RLCombatFeedbackSubsystem.h"
 #include "AbilitySystemComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "GameFramework/ProjectileMovementComponent.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "TimerManager.h"
 
 // =====================================================================
@@ -94,11 +96,106 @@ void URLGA_Skill_Dash::ActivateSkill()
 	PrepareCaster(false);
 	PlaySkillMontage(Skill->SkillMontage);
 
-	Caster->StartDashMovement(Caster->GetActorLocation() + Caster->GetActorForwardVector() * (Skill->DashPower * 0.3f), 0.15f);
-	CreateSkillBoxHitbox();
+	if (URLCombatFeedbackSubsystem* FeedbackSub = URLCombatFeedbackSubsystem::Get(Caster))
+	{
+		static int32 DashSwingCounter = 0;
+		FeedbackSub->NotifySkillVFX(Caster, Skill, Caster->GetActorLocation(), DashSwingCounter++);
+	}
+	if (Skill->ReleaseVFX)
+	{
+		ExecuteSkillCue(RLGameplayTags::GameplayCue_Skill_Release, Caster->GetActorLocation());
+	}
 
+	DashElapsed = 0.0f;
+	DashDuration = 0.15f;
+	HitActorsThisDash.Reset();
+	LastSweepLocation = Caster->GetActorLocation();
+	CachedDamageData = BuildDamageData(Caster, Skill);
+
+	const FVector TargetLocation = LastSweepLocation + Caster->GetActorForwardVector() * (Skill->DashPower * 0.3f);
+	Caster->StartDashMovement(TargetLocation, DashDuration);
+
+	// 시작 위치 주변 적 즉시 1회 판정 후, 돌진 0.15초 동안 이동 경로를 실시간 스윕
+	SweepDashPath(LastSweepLocation, LastSweepLocation);
 	CommitSkillCooldown();
-	FinishSkill();
+	StartTickTask();
+}
+
+void URLGA_Skill_Dash::TickSkill(float DeltaTime)
+{
+	if (!Caster || !Skill)
+	{
+		FinishSkill();
+		return;
+	}
+
+	DashElapsed += DeltaTime;
+	const FVector CurrentLocation = Caster->GetActorLocation();
+	SweepDashPath(LastSweepLocation, CurrentLocation);
+	LastSweepLocation = CurrentLocation;
+
+	if (DashElapsed >= DashDuration)
+	{
+		FinishSkill();
+	}
+}
+
+void URLGA_Skill_Dash::SweepDashPath(const FVector& FromLocation, const FVector& ToLocation)
+{
+	if (!Caster || !Skill)
+	{
+		return;
+	}
+
+	FVector BoxExtent = Skill->HitboxExtent;
+	if (const UCapsuleComponent* Capsule = Caster->GetCapsuleComponent())
+	{
+		BoxExtent.Z = FMath::Max(BoxExtent.Z, Capsule->GetScaledCapsuleHalfHeight());
+	}
+
+	const FVector ForwardOffsetVec = Caster->GetActorForwardVector() * Skill->HitboxForwardOffset;
+	const FVector StartCenter = FromLocation + ForwardOffsetVec;
+	const FVector EndCenter = ToLocation + ForwardOffsetVec;
+
+	TArray<FHitResult> HitResults;
+	TArray<AActor*> ActorsToIgnore;
+	ActorsToIgnore.Add(Caster);
+
+	const bool bHit = UKismetSystemLibrary::BoxTraceMulti(
+		Caster->GetWorld(),
+		StartCenter,
+		EndCenter,
+		BoxExtent,
+		Caster->GetActorRotation(),
+		UEngineTypes::ConvertToTraceType(ECC_GameTraceChannel1),
+		false,
+		ActorsToIgnore,
+		EDrawDebugTrace::None,
+		HitResults,
+		true);
+
+	if (!bHit)
+	{
+		return;
+	}
+
+	for (const FHitResult& Hit : HitResults)
+	{
+		AActor* HitActor = Hit.GetActor();
+		if (!HitActor || HitActorsThisDash.Contains(HitActor))
+		{
+			continue;
+		}
+		if (ARLCharacter* HitChar = Cast<ARLCharacter>(HitActor))
+		{
+			if (HitChar->TeamID == Caster->TeamID)
+			{
+				continue;
+			}
+			HitActorsThisDash.Add(HitActor);
+			HitChar->ReceiveCustomDamage(CachedDamageData, Hit);
+		}
+	}
 }
 
 // =====================================================================
@@ -390,6 +487,10 @@ void URLGA_Skill_Charge::ActivateSkill()
 	ChargeElapsed = 0.0f;
 	SetSkillStateTag(RLGameplayTags::State_Skill_Charging);
 	PlaySkillMontage(Skill->SkillMontage);
+	if (Skill->ChargeVFX)
+	{
+		AddSkillCue(RLGameplayTags::GameplayCue_Skill_Charge, Caster->GetActorLocation());
+	}
 	StartTickTask();
 }
 
@@ -424,6 +525,12 @@ void URLGA_Skill_Charge::Release()
 	if (Skill->CastType == ESkillCastType::ChargeDash && ChargeElapsed >= Skill->MinChargeTime)
 	{
 		Caster->LaunchClampedToNav(Caster->GetActorForwardVector() * Skill->DashPower, true, true);
+	}
+
+	K2_RemoveGameplayCue(RLGameplayTags::GameplayCue_Skill_Charge);
+	if (Skill->ReleaseVFX)
+	{
+		ExecuteSkillCue(RLGameplayTags::GameplayCue_Skill_Release, Caster->GetActorLocation());
 	}
 
 	CreateSkillBoxHitbox(Multiplier);
