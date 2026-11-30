@@ -1,5 +1,6 @@
 ﻿#include "RLSkillComponent.h"
 #include "RLCharacter.h"
+#include "RLStatComponent.h"
 #include "RLPlayerController.h"
 #include "RLDecalIndicator.h"
 #include "RLGameplayAbility_Skill.h"
@@ -48,11 +49,17 @@ void URLSkillComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	// 쿨타임 UI 브로드캐스트 (BP_RLCharacter가 바인딩)
+	const URLStatComponent* StatComp = OwnerCharacter ? OwnerCharacter->GetStatComponent() : nullptr;
+	const float AttackSpeedRate = StatComp ? FMath::Max(StatComp->AttackSpeed, 0.1f) : 1.0f;
+
 	for (const auto& Pair : EquippedSkills)
 	{
 		if (const URLSkillData* Skill = Pair.Value)
 		{
-			OnSkillCooldownChanged.Broadcast(Pair.Key, GetRemainingCooldown(Pair.Key), Skill->Cooldown);
+			const float MaxCooldown = (Pair.Key == ESkillSlot::Slot_LMB)
+				? (Skill->Cooldown / AttackSpeedRate)
+				: Skill->Cooldown;
+			OnSkillCooldownChanged.Broadcast(Pair.Key, GetRemainingCooldown(Pair.Key), MaxCooldown);
 		}
 	}
 }

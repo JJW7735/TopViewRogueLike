@@ -15,6 +15,7 @@
 #include "RLBossTrigger.h"
 #include "RLShopSubsystem.h"
 #include "RLRewardChest.h"
+#include "RLPlayerController.h"
 
 void URLSaveSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -1166,12 +1167,22 @@ void URLSaveSubsystem::ApplyPlayerData(ARLCharacter* PlayerCharacter, const FRLR
 	{
 		if (UWorld* World = PlayerCharacter->GetWorld())
 		{
+			const bool bIsClearedBossMap = InData.bIsStageCleared
+				&& (UGameplayStatics::GetActorOfClass(World, ARLBossTrigger::StaticClass()) != nullptr);
+			ARLPlayerController* RLPC = bIsClearedBossMap
+				? Cast<ARLPlayerController>(PlayerCharacter->GetController())
+				: nullptr;
+			if (bIsClearedBossMap && !RLPC)
+			{
+				RLPC = Cast<ARLPlayerController>(UGameplayStatics::GetPlayerController(World, 0));
+			}
+
 			TArray<AActor*> ExistingChests;
 			UGameplayStatics::GetAllActorsOfClass(World, ARLRewardChest::StaticClass(), ExistingChests);
 
 			for (const FRLUnopenedChestSaveData& SavedChest : InData.UnopenedChests)
 			{
-				bool bAlreadyExists = false;
+				ARLRewardChest* RestoredChest = nullptr;
 				for (AActor* ExistingActor : ExistingChests)
 				{
 					if (ARLRewardChest* ExistingChest = Cast<ARLRewardChest>(ExistingActor))
@@ -1179,30 +1190,34 @@ void URLSaveSubsystem::ApplyPlayerData(ARLCharacter* PlayerCharacter, const FRLR
 						if (IsValid(ExistingChest) && !ExistingChest->IsOpen()
 							&& FVector::DistSquared(ExistingChest->GetActorLocation(), SavedChest.Location) < FMath::Square(50.0f))
 						{
-							bAlreadyExists = true;
+							RestoredChest = ExistingChest;
 							break;
 						}
 					}
 				}
 
-				if (bAlreadyExists)
+				if (!RestoredChest)
 				{
-					continue;
+					TSubclassOf<ARLRewardChest> TargetChestClass = SavedChest.ChestClassPath.TryLoadClass<ARLRewardChest>();
+					if (!TargetChestClass)
+					{
+						TargetChestClass = LoadClass<ARLRewardChest>(nullptr, TEXT("/Game/Blueprint/MyRLRewardChest.MyRLRewardChest_C"));
+					}
+					if (!TargetChestClass)
+					{
+						TargetChestClass = ARLRewardChest::StaticClass();
+					}
+
+					FActorSpawnParameters SpawnParams;
+					SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+					RestoredChest = World->SpawnActor<ARLRewardChest>(TargetChestClass, SavedChest.Location, SavedChest.Rotation, SpawnParams);
 				}
 
-				TSubclassOf<ARLRewardChest> TargetChestClass = SavedChest.ChestClassPath.TryLoadClass<ARLRewardChest>();
-				if (!TargetChestClass)
+				// 보스 클리어 후 미개봉 상자를 복원한 경우, 상자 수령 시 다음 스테이지 포탈/최종 승리 화면이 정상 호출되도록 감시 재등록
+				if (RestoredChest && RLPC)
 				{
-					TargetChestClass = LoadClass<ARLRewardChest>(nullptr, TEXT("/Game/Blueprint/MyRLRewardChest.MyRLRewardChest_C"));
+					RLPC->WatchBossRewardChest(RestoredChest);
 				}
-				if (!TargetChestClass)
-				{
-					TargetChestClass = ARLRewardChest::StaticClass();
-				}
-
-				FActorSpawnParameters SpawnParams;
-				SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-				World->SpawnActor<ARLRewardChest>(TargetChestClass, SavedChest.Location, SavedChest.Rotation, SpawnParams);
 			}
 		}
 	}

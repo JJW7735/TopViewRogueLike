@@ -4,6 +4,7 @@
 #include "RLFogWall.h"
 #include "RLSaveSubsystem.h"
 #include "RLPlayerController.h"
+#include "RLRewardChest.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 #include "Components/BoxComponent.h"
@@ -46,6 +47,46 @@ namespace
 		const FString SavedMap = UWorld::RemovePIEPrefix(SaveSys->GetActiveRunData().CurrentMapName.ToString());
 		return !SavedMap.IsEmpty() && SavedMap != TEXT("None") && CurrentMap.Equals(SavedMap, ESearchCase::IgnoreCase);
 	}
+
+	void ResumePostBossClearFlow(const UObject* WorldContextObject)
+	{
+		UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+		if (!World)
+		{
+			return;
+		}
+
+		ARLPlayerController* PC = Cast<ARLPlayerController>(UGameplayStatics::GetPlayerController(World, 0));
+		if (!PC)
+		{
+			return;
+		}
+
+		// 1-B 보스 맵이면 다음 스테이지 포탈 생성
+		if (PC->ScheduleBossStageTransitionPortal(0.0f))
+		{
+			return;
+		}
+
+		// 최종 보스 맵(2-B 등): 미개봉 보상 상자가 남아있으면 감시 재등록(상자 수령 시 승리 화면),
+		// 상자조차 남아있지 않으면 즉시 승리 정산 및 승리 화면 표시로 소프트락 방지
+		for (TActorIterator<ARLRewardChest> It(World); It; ++It)
+		{
+			if (IsValid(*It) && !It->IsOpen())
+			{
+				PC->WatchBossRewardChest(*It);
+				return;
+			}
+		}
+
+		if (URLSaveSubsystem* SaveSys = URLSaveSubsystem::Get(WorldContextObject))
+		{
+			const int32 FinalStage = FMath::Max(1, SaveSys->GetActiveRunData().StageNumber);
+			SaveSys->RecordVictory(FinalStage);
+			SaveSys->ClearActiveRun(true);
+		}
+		PC->ShowVictoryScreen();
+	}
 }
 
 void ARLBossTrigger::BeginPlay()
@@ -85,10 +126,7 @@ void ARLBossTrigger::BeginPlay()
 			{
 				MoodController->SetBossPhase(true, true);
 			}
-			if (ARLPlayerController* PC = Cast<ARLPlayerController>(UGameplayStatics::GetPlayerController(this, 0)))
-			{
-				PC->ScheduleBossStageTransitionPortal(0.0f);
-			}
+			ResumePostBossClearFlow(this);
 		}
 	}, 0.2f, false);
 }
@@ -109,10 +147,7 @@ void ARLBossTrigger::OnTriggerBeginOverlap(UPrimitiveComponent* OverlappedComp, 
 			{
 				MoodController->SetBossPhase(true, true);
 			}
-			if (ARLPlayerController* PC = Cast<ARLPlayerController>(UGameplayStatics::GetPlayerController(this, 0)))
-			{
-				PC->ScheduleBossStageTransitionPortal(0.0f);
-			}
+			ResumePostBossClearFlow(this);
 			return;
 		}
 

@@ -92,10 +92,20 @@ void URLGameplayAbility_Skill::ApplyCooldown(const FGameplayAbilitySpecHandle Ha
 		return;
 	}
 
+	float EffectiveCooldown = Skill->Cooldown;
+	// 기본 공격(LMB)의 쿨타임은 공격 속도(AttackSpeed)에 반비례하여 단축
+	if (Slot == ESkillSlot::Slot_LMB && Caster)
+	{
+		if (const URLStatComponent* StatComp = Caster->GetStatComponent())
+		{
+			EffectiveCooldown = Skill->Cooldown / FMath::Max(StatComp->AttackSpeed, 0.1f);
+		}
+	}
+
 	const FGameplayEffectSpecHandle CooldownSpec = MakeOutgoingGameplayEffectSpec(URLGE_SkillCooldown::StaticClass(), GetAbilityLevel());
 	if (CooldownSpec.IsValid())
 	{
-		CooldownSpec.Data->SetSetByCallerMagnitude(RLGameplayTags::Data_Cooldown, Skill->Cooldown);
+		CooldownSpec.Data->SetSetByCallerMagnitude(RLGameplayTags::Data_Cooldown, EffectiveCooldown);
 		CooldownEffectHandle = ApplyGameplayEffectSpecToOwner(Handle, ActorInfo, ActivationInfo, CooldownSpec);
 	}
 }
@@ -179,7 +189,12 @@ void URLGameplayAbility_Skill::PlaySkillMontage(UAnimMontage* Montage) const
 {
 	if (Montage && Caster)
 	{
-		Caster->PlayAnimMontage(Montage);
+		float PlayRate = 1.0f;
+		if (const URLStatComponent* StatComp = Caster->GetStatComponent())
+		{
+			PlayRate = FMath::Max(StatComp->AttackSpeed, 0.1f);
+		}
+		Caster->PlayAnimMontage(Montage, PlayRate);
 	}
 }
 
