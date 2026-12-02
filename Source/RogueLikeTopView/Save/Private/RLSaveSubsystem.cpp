@@ -6,6 +6,8 @@
 #include "RLSkillComponent.h"
 #include "RLItemDataAsset.h"
 #include "RLSkillData.h"
+#include "RLAugmentData.h"
+#include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -125,6 +127,7 @@ void URLSaveSubsystem::FillRunData(ARLCharacter* PlayerCharacter, FName InCurren
 						ChestSave.ChestClassPath = FSoftClassPath(Chest->GetClass());
 						ChestSave.Location = Chest->GetActorLocation();
 						ChestSave.Rotation = Chest->GetActorRotation();
+						ChestSave.bGrantsAugments = Chest->bGrantsAugments;
 						CurrentRunData.UnopenedChests.Add(ChestSave);
 					}
 				}
@@ -1020,15 +1023,30 @@ void URLSaveSubsystem::GatherPlayerData(ARLCharacter* PlayerCharacter, FRLRunSav
 	// 4. 스킬 수집
 	if (URLSkillComponent* SkillComp = PlayerCharacter->GetSkillComponent())
 	{
+		// ★ 장착 스킬은 증강 복사본이 아니라 원본 DA 경로로 저장 (복사본은 Transient라 재시작 후 로드 불가)
 		OutData.Skills.EquippedSkills.Empty();
 		for (const auto& Pair : SkillComp->GetEquippedSkills())
 		{
-			if (Pair.Value)
+			URLSkillData* OrigSkill = SkillComp->GetOriginalSkill(Pair.Key);
+			if (OrigSkill)
 			{
 				FRLSkillSlotSaveData SkillSlotSave;
 				SkillSlotSave.Slot = Pair.Key;
-				SkillSlotSave.SkillAssetPath = FSoftObjectPath(Pair.Value);
+				SkillSlotSave.SkillAssetPath = FSoftObjectPath(OrigSkill);
 				OutData.Skills.EquippedSkills.Add(SkillSlotSave);
+			}
+		}
+
+		// ★ 슬롯별 적용된 증강 DA 경로 저장
+		OutData.Skills.AppliedAugments.Empty();
+		for (const TPair<ESkillSlot, TObjectPtr<URLAugmentData>>& Pair : SkillComp->GetAppliedAugments())
+		{
+			if (Pair.Value)
+			{
+				FRLSkillAugmentSaveData AugSave;
+				AugSave.Slot = Pair.Key;
+				AugSave.AugmentAssetPath = FSoftObjectPath(Pair.Value.Get());
+				OutData.Skills.AppliedAugments.Add(AugSave);
 			}
 		}
 	}
@@ -1162,7 +1180,7 @@ void URLSaveSubsystem::ApplyPlayerData(ARLCharacter* PlayerCharacter, const FRLR
 		HealthComp->RestoreHealthDirect(InData.Health.CurrentHealth, MaxHealthBase);
 	}
 
-	// 4. 스킬 복원
+	// 4. 스킬 복원 (원본 장착 → 기존 증강 자동 정리 → 저장된 증강 1회만 재적용하여 중복 적용 방지)
 	if (URLSkillComponent* SkillComp = PlayerCharacter->GetSkillComponent())
 	{
 		for (const FRLSkillSlotSaveData& SkillSlotSave : InData.Skills.EquippedSkills)
@@ -1173,6 +1191,17 @@ void URLSaveSubsystem::ApplyPlayerData(ARLCharacter* PlayerCharacter, const FRLR
 				if (LoadedSkill)
 				{
 					SkillComp->EquipSkill(SkillSlotSave.Slot, LoadedSkill);
+				}
+			}
+		}
+
+		for (const FRLSkillAugmentSaveData& AugSave : InData.Skills.AppliedAugments)
+		{
+			if (AugSave.AugmentAssetPath.IsValid())
+			{
+				if (URLAugmentData* LoadedAug = Cast<URLAugmentData>(AugSave.AugmentAssetPath.TryLoad()))
+				{
+					SkillComp->ApplyAugment(AugSave.Slot, LoadedAug);
 				}
 			}
 		}
@@ -1241,12 +1270,126 @@ void URLSaveSubsystem::ApplyPlayerData(ARLCharacter* PlayerCharacter, const FRLR
 					RestoredChest = World->SpawnActor<ARLRewardChest>(TargetChestClass, SavedChest.Location, SavedChest.Rotation, SpawnParams);
 				}
 
-				// 보스 클리어 후 미개봉 상자를 복원한 경우, 상자 수령 시 다음 스테이지 포탈/최종 승리 화면이 정상 호출되도록 감시 재등록
-				if (RestoredChest && RLPC)
+				// 증강 상자 여부 복원 + 보스 클리어 후 미개봉 상자 감시 재등록
+				if (RestoredChest)
 				{
-					RLPC->WatchBossRewardChest(RestoredChest);
+					RestoredChest->bGrantsAugments = SavedChest.bGrantsAugments;
+					if (RLPC)
+					{
+						RLPC->WatchBossRewardChest(RestoredChest);
+					}
 				}
 			}
 		}
 	}
+}
+
+namespace
+{
+	// ★ 증강 세이브/복원 및 중복 적용 방지 자가 검증 콘솔 명령어 (PIE에서 "RL.TestAugmentSaveRoundTrip" 실행)
+	static FAutoConsoleCommandWithWorld GTestAugmentSaveRoundTripCmd(
+		TEXT("RL.TestAugmentSaveRoundTrip"),
+		TEXT("증강 적용 → 저장 → 2회 연속 복원 시 쿨타임 배율이 1회만 적용되고 원본 DA가 유지되는지 검증합니다."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			if (!World) return;
+			APlayerController* PC = World->GetFirstPlayerController();
+			ARLCharacter* Player = PC ? Cast<ARLCharacter>(PC->GetPawn()) : nullptr;
+			URLSkillComponent* SkillComp = Player ? Player->GetSkillComponent() : nullptr;
+			URLSaveSubsystem* SaveSys = URLSaveSubsystem::Get(World);
+			if (!Player || !SkillComp || !SaveSys)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[AugmentSaveTest] 플레이어 또는 SaveSubsystem을 찾을 수 없습니다."));
+				return;
+			}
+
+			// Q 슬롯(없으면 장착된 첫 슬롯)을 대상으로 검증
+			ESkillSlot TestSlot = ESkillSlot::Slot_Q;
+			URLSkillData* OrigSkill = SkillComp->GetOriginalSkill(TestSlot);
+			if (!OrigSkill)
+			{
+				for (const auto& Pair : SkillComp->GetEquippedSkills())
+				{
+					if (Pair.Value)
+					{
+						TestSlot = Pair.Key;
+						OrigSkill = SkillComp->GetOriginalSkill(TestSlot);
+						break;
+					}
+				}
+			}
+			if (!OrigSkill)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[AugmentSaveTest] 장착된 스킬이 없습니다."));
+				return;
+			}
+
+			const float BaseCooldown = OrigSkill->Cooldown;
+			URLAugmentData* ExistingAug = SkillComp->GetAppliedAugment(TestSlot);
+
+			// 디스크 에셋이 있으면 첫 번째 적용 가능한 증강을 사용하고, 없으면 현재 상태 그대로 검증
+			URLAugmentData* TestAug = ExistingAug;
+			if (!TestAug)
+			{
+				if (URLRewardSubsystem* RewardSys = URLRewardSubsystem::GetRewardSubsystem(World))
+				{
+					const TArray<FRLRewardData> Rolled = RewardSys->RollAugments(Player, 3);
+					for (const FRLRewardData& Card : Rolled)
+					{
+						if (URLAugmentData* Loaded = Card.Augment.LoadSynchronous())
+						{
+							TestSlot = Card.AugmentSlot;
+							OrigSkill = SkillComp->GetOriginalSkill(TestSlot);
+							TestAug = Loaded;
+							break;
+						}
+					}
+				}
+			}
+
+			if (!TestAug || !OrigSkill)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[AugmentSaveTest] Content/DataAsset/Augment/에 테스트할 증강 DA가 없습니다. 6단계 DA 생성 후 다시 실행하세요."));
+				return;
+			}
+
+			const float OrigCooldownBefore = OrigSkill->Cooldown;
+			if (!SkillComp->HasAugment(TestSlot))
+			{
+				SkillComp->ApplyAugment(TestSlot, TestAug);
+			}
+
+			const URLSkillData* EquippedAfter1 = SkillComp->GetEquippedSkills().FindRef(TestSlot);
+			const float ExpectedCooldown = OrigCooldownBefore * TestAug->CooldownMultiplier;
+
+			// 저장 → 2회 연속 복원
+			SaveSys->SaveActiveRun(Player, FName(*UWorld::RemovePIEPrefix(World->GetMapName())), 1);
+			SaveSys->ApplyRunDataToPlayer(Player);
+			SaveSys->ApplyRunDataToPlayer(Player);
+
+			const URLSkillData* EquippedAfterReload = SkillComp->GetEquippedSkills().FindRef(TestSlot);
+			const float ActualCooldown = EquippedAfterReload ? EquippedAfterReload->Cooldown : -1.0f;
+			const bool bOrigUntouched = FMath::IsNearlyEqual(OrigSkill->Cooldown, OrigCooldownBefore, 0.001f);
+			const bool bAppliedOnce = FMath::IsNearlyEqual(ActualCooldown, ExpectedCooldown, 0.001f);
+			const bool bSavedOrigPath = SaveSys->GetActiveRunData().Skills.EquippedSkills.ContainsByPredicate(
+				[TestSlot, OrigSkill](const FRLSkillSlotSaveData& Entry)
+				{
+					return Entry.Slot == TestSlot && Entry.SkillAssetPath == FSoftObjectPath(OrigSkill);
+				});
+
+			const FString ResultMsg = FString::Printf(
+				TEXT("[AugmentSaveTest] %s | 원본보존=%d (%.2f) | 1회적용=%d (기대 %.2f / 실제 %.2f) | 원본경로저장=%d"),
+				(bOrigUntouched && bAppliedOnce && bSavedOrigPath) ? TEXT("PASS") : TEXT("FAIL"),
+				bOrigUntouched ? 1 : 0, OrigSkill->Cooldown,
+				bAppliedOnce ? 1 : 0, ExpectedCooldown, ActualCooldown,
+				bSavedOrigPath ? 1 : 0);
+
+			UE_LOG(LogTemp, Log, TEXT("%s"), *ResultMsg);
+			if (GEngine)
+			{
+				GEngine->AddOnScreenDebugMessage(-1, 6.0f,
+					(bOrigUntouched && bAppliedOnce && bSavedOrigPath) ? FColor::Green : FColor::Red, ResultMsg);
+			}
+		})
+	);
 }

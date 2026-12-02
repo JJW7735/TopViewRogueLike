@@ -122,6 +122,21 @@ struct FRLSkillSlotSaveData
 };
 
 /**
+ * 슬롯별 적용된 스킬 증강 저장 데이터 (원본 스킬 복원 후 재적용용)
+ */
+USTRUCT(BlueprintType)
+struct FRLSkillAugmentSaveData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Skill")
+	ESkillSlot Slot = ESkillSlot::Slot_Q;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Skill")
+	FSoftObjectPath AugmentAssetPath;
+};
+
+/**
  * 스킬 전체 저장 데이터
  */
 USTRUCT(BlueprintType)
@@ -129,8 +144,12 @@ struct FRLSkillSaveData
 {
 	GENERATED_BODY()
 
+	// ★ 복사본이 아닌 원본 스킬 DA 경로를 저장 (이어하기 때 원본 장착 후 AppliedAugments를 1회만 재적용)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Skill")
 	TArray<FRLSkillSlotSaveData> EquippedSkills;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Skill")
+	TArray<FRLSkillAugmentSaveData> AppliedAugments;
 };
 
 /**
@@ -149,6 +168,10 @@ struct FRLUnopenedChestSaveData
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Reward")
 	FRotator Rotation = FRotator::ZeroRotator;
+
+	// ★ 증강 상자 여부 (보스/중간보스 상자 이어하기 복원용)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Reward")
+	bool bGrantsAugments = false;
 };
 
 /**
