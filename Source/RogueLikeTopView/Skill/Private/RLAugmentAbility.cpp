@@ -1,9 +1,18 @@
 ﻿#include "RLAugmentAbility.h"
 #include "RLCharacter.h"
 #include "RLStatComponent.h"
+#include "RLHealthComponent.h"
 #include "RLGroundAreaEffect.h"
 #include "RLGameplayTags.h"
 #include "AbilitySystemComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SceneComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "Particles/ParticleSystem.h"
+#include "Kismet/GameplayStatics.h"
+#include "EngineUtils.h"
+#include "TimerManager.h"
 #include "Engine/World.h"
 
 URLAugmentAbility::URLAugmentAbility()
@@ -113,6 +122,108 @@ FRLDamageData URLAugmentAbility::MakeAugmentDamageData(float BaseDamage, float A
 }
 
 // ========================================================
+// ARLAugmentFireField: 전용 화염 장판 (실제 화염 VFX + 주기 화염 피해)
+// ========================================================
+ARLAugmentFireField::ARLAugmentFireField()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+void ARLAugmentFireField::BeginPlay()
+{
+	Super::BeginPlay();
+
+	SetLifeSpan(Duration);
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	// 화염 장판 비주얼 스폰 (기본: NS_Free_Spells_Aura_Fire, 폴백: P_ky_fireStorm)
+	UFXSystemAsset* VFXAsset = FieldVFX.Get();
+	if (!VFXAsset)
+	{
+		VFXAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Fab/Free_Spells/VFX_Niagara/NS_Free_Spells_Aura_Fire.NS_Free_Spells_Aura_Fire"));
+	}
+	if (!VFXAsset)
+	{
+		VFXAsset = LoadObject<UParticleSystem>(nullptr, TEXT("/Game/Fab/FXVarietyPack/Particles/P_ky_fireStorm.P_ky_fireStorm"));
+	}
+
+	const FVector SpawnLoc = GetActorLocation() + FVector(0.0f, 0.0f, 10.0f);
+	const float ScaleFactor = FMath::Max(0.5f, FieldRadius / 180.0f);
+
+	if (UNiagaraSystem* NiagaraSys = Cast<UNiagaraSystem>(VFXAsset))
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAttached(
+			NiagaraSys, GetRootComponent(), NAME_None, FVector(0.0f, 0.0f, 10.0f), FRotator::ZeroRotator,
+			FVector(ScaleFactor), EAttachLocation::KeepRelativeOffset, true, ENCPoolMethod::None, true);
+	}
+	else if (UParticleSystem* CascadeSys = Cast<UParticleSystem>(VFXAsset))
+	{
+		UGameplayStatics::SpawnEmitterAttached(
+			CascadeSys, GetRootComponent(), NAME_None, FVector(0.0f, 0.0f, 10.0f), FRotator::ZeroRotator,
+			FVector(ScaleFactor), EAttachLocation::KeepRelativeOffset, true);
+	}
+
+	// 생성 직후 1회 타격 + TickInterval 간격으로 반복 화염 피해
+	OnFieldTick();
+	World->GetTimerManager().SetTimer(TickTimerHandle, this, &ARLAugmentFireField::OnFieldTick, TickInterval, true);
+}
+
+void ARLAugmentFireField::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(TickTimerHandle);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void ARLAugmentFireField::OnFieldTick()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const ARLCharacter* InstigatorChar = Cast<ARLCharacter>(GetInstigator());
+	const ERLTeam AttackerTeam = InstigatorChar ? InstigatorChar->TeamID : ERLTeam::Player;
+	const FVector Origin = GetActorLocation();
+	const float RadiusSq = FieldRadius * FieldRadius;
+
+	TArray<ARLCharacter*> Targets;
+	for (TActorIterator<ARLCharacter> It(World); It; ++It)
+	{
+		ARLCharacter* Candidate = *It;
+		if (!Candidate || Candidate->TeamID == AttackerTeam)
+		{
+			continue;
+		}
+		if (Candidate->GetHealthComponent() && Candidate->GetHealthComponent()->bIsDead)
+		{
+			continue;
+		}
+		if (FVector::DistSquared2D(Origin, Candidate->GetActorLocation()) <= RadiusSq)
+		{
+			Targets.Add(Candidate);
+		}
+	}
+
+	for (ARLCharacter* Target : Targets)
+	{
+		if (IsValid(Target) && (!Target->GetHealthComponent() || !Target->GetHealthComponent()->bIsDead))
+		{
+			Target->ReceiveCustomDamageAtLocation(DamageData, Origin);
+		}
+	}
+}
+
+// ========================================================
 // URLGA_Aug_DashFireField: 돌진 끝 위치에 화염 장판 생성
 // ========================================================
 URLGA_Aug_DashFireField::URLGA_Aug_DashFireField()
@@ -138,34 +249,40 @@ void URLGA_Aug_DashFireField::OnSkillEvent_Implementation(FGameplayTag EventTag,
 	TSubclassOf<AActor> TargetClass = FireFieldClass;
 	if (!TargetClass)
 	{
-		TargetClass = LoadClass<AActor>(nullptr, TEXT("/Game/DataAsset/Sorceress/BluePrint/BP_Sorceress_W_Field.BP_Sorceress_W_Field_C"));
+		TargetClass = ARLAugmentFireField::StaticClass();
 	}
 
-	if (TargetClass)
+	// 바닥 높이로 보정 (캐릭터 중심이 아닌 발밑에 장판 스폰)
+	FVector GroundLocation = Location;
+	if (const UCapsuleComponent* Capsule = OwnerCharacter->GetCapsuleComponent())
 	{
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.Owner = OwnerCharacter;
-		SpawnParams.Instigator = OwnerCharacter;
-		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-
-		if (AActor* Spawned = World->SpawnActor<AActor>(TargetClass, Location, FRotator::ZeroRotator, SpawnParams))
-		{
-			if (ARLGroundAreaEffect* GroundEffect = Cast<ARLGroundAreaEffect>(Spawned))
-			{
-				GroundEffect->DamageData = FieldDamage;
-				// SourceSkill은 비워두어 장판 틱이 스킬 이벤트를 무한 재발동하지 않도록 함
-				GroundEffect->SourceSkill = nullptr;
-			}
-			return;
-		}
+		GroundLocation.Z -= Capsule->GetScaledCapsuleHalfHeight();
 	}
 
-	// 장판 BP를 찾지 못한 경우 즉발 광역 화염 피해 폴백
-	OwnerCharacter->CreateLocationHitbox(Location, FallbackRadius, FieldDamage, false);
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.Owner = OwnerCharacter;
+	SpawnParams.Instigator = OwnerCharacter;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	if (AActor* Spawned = World->SpawnActorDeferred<AActor>(TargetClass, FTransform(FRotator::ZeroRotator, GroundLocation), OwnerCharacter, OwnerCharacter, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+	{
+		if (ARLGroundAreaEffect* GroundEffect = Cast<ARLGroundAreaEffect>(Spawned))
+		{
+			GroundEffect->DamageData = FieldDamage;
+			// SourceSkill은 비워두어 장판 틱이 스킬 이벤트를 무한 재발동하지 않도록 함
+			GroundEffect->SourceSkill = nullptr;
+		}
+		if (ARLAugmentFireField* FireField = Cast<ARLAugmentFireField>(Spawned))
+		{
+			FireField->FieldRadius = FieldRadius;
+			FireField->Duration = FieldDuration;
+		}
+		UGameplayStatics::FinishSpawningActor(Spawned, FTransform(FRotator::ZeroRotator, GroundLocation));
+	}
 }
 
 // ========================================================
-// URLGA_Aug_ProjectileBurst: 투사체 적중 지점 폭발
+// URLGA_Aug_ProjectileBurst: 투사체 적중 지점 폭발 + 폭발 VFX
 // ========================================================
 URLGA_Aug_ProjectileBurst::URLGA_Aug_ProjectileBurst()
 {
@@ -176,6 +293,28 @@ void URLGA_Aug_ProjectileBurst::OnSkillEvent_Implementation(FGameplayTag EventTa
 	if (EventTag != RLGameplayTags::Skill_Event_ProjectileHit || !OwnerCharacter)
 	{
 		return;
+	}
+
+	if (UWorld* World = OwnerCharacter->GetWorld())
+	{
+		UFXSystemAsset* VFXAsset = BurstVFX.Get();
+		if (!VFXAsset)
+		{
+			VFXAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Fab/Free_Spells/VFX_Niagara/NS_Free_Spells_Explosion.NS_Free_Spells_Explosion"));
+		}
+		if (!VFXAsset)
+		{
+			VFXAsset = LoadObject<UParticleSystem>(nullptr, TEXT("/Game/Fab/FXVarietyPack/Particles/P_ky_explosion.P_ky_explosion"));
+		}
+
+		if (UNiagaraSystem* NiagaraSys = Cast<UNiagaraSystem>(VFXAsset))
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, NiagaraSys, Location, FRotator::ZeroRotator, FVector(1.0f), true, true);
+		}
+		else if (UParticleSystem* CascadeSys = Cast<UParticleSystem>(VFXAsset))
+		{
+			UGameplayStatics::SpawnEmitterAtLocation(World, CascadeSys, FTransform(FRotator::ZeroRotator, Location, FVector(1.0f)), true);
+		}
 	}
 
 	// 폭발 피해는 Element를 비워 2차 연쇄/무한 루프 방지

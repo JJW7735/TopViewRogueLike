@@ -5,9 +5,11 @@
 #include "GameplayTagContainer.h"
 #include "RLSkillData.h"
 #include "RLTypes.h"
+#include "RLGroundAreaEffect.h"
 #include "RLAugmentAbility.generated.h"
 
 class ARLCharacter;
+class UFXSystemAsset;
 
 /**
  * 추가 효과형 증강 BP의 C++ 부모 클래스 (예: GA_Aug_DashFireField, GA_Aug_ProjectileBurst).
@@ -71,6 +73,41 @@ private:
 };
 
 /**
+ * 작열 돌진(URLGA_Aug_DashFireField)이 스폰하는 전용 화염 장판 액터 (ARLGroundAreaEffect 상속).
+ * 진짜 화염 이펙트(NS_Free_Spells_Aura_Fire / P_ky_fireStorm)를 재생하고 Duration 동안
+ * TickInterval마다 범위 내 적에게 화염 피해를 입힌 뒤 자동 소멸합니다.
+ */
+UCLASS(Blueprintable)
+class ROGUELIKETOPVIEW_API ARLAugmentFireField : public ARLGroundAreaEffect
+{
+	GENERATED_BODY()
+
+public:
+	ARLAugmentFireField();
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Augment|FireField", meta = (ClampMin = "50.0"))
+	float FieldRadius = 250.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Augment|FireField", meta = (ClampMin = "0.5"))
+	float Duration = 3.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Augment|FireField", meta = (ClampMin = "0.1"))
+	float TickInterval = 0.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Augment|FireField")
+	TObjectPtr<UFXSystemAsset> FieldVFX = nullptr;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	void OnFieldTick();
+
+	FTimerHandle TickTimerHandle;
+};
+
+/**
  * 돌진 종료(Skill.Event.DashEnd) 위치에 화염 장판(ARLGroundAreaEffect)을 생성하는 증강 어빌리티 베이스.
  * Content/Blueprint/Augment/GA_Aug_DashFireField 의 C++ 부모 클래스.
  */
@@ -82,7 +119,7 @@ class ROGUELIKETOPVIEW_API URLGA_Aug_DashFireField : public URLAugmentAbility
 public:
 	URLGA_Aug_DashFireField();
 
-	/** 스폰할 장판 액터 클래스 (비워두면 BP_Sorceress_W_Field 폴백) */
+	/** 스폰할 장판 액터 클래스 (비워두면 ARLAugmentFireField 사용) */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Augment|DashFireField")
 	TSubclassOf<AActor> FireFieldClass;
 
@@ -96,13 +133,16 @@ public:
 	float FieldAPScaling = 0.45f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Augment|DashFireField", meta = (ClampMin = "50.0"))
-	float FallbackRadius = 240.0f;
+	float FieldRadius = 250.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Augment|DashFireField", meta = (ClampMin = "0.5"))
+	float FieldDuration = 3.5f;
 
 	virtual void OnSkillEvent_Implementation(FGameplayTag EventTag, FVector Location, AActor* Target) override;
 };
 
 /**
- * 투사체 적중(Skill.Event.ProjectileHit) 지점에 광역 폭발 피해를 주는 증강 어빌리티 베이스.
+ * 투사체 적중(Skill.Event.ProjectileHit) 지점에 광역 폭발 피해 + 폭발 이펙트를 주는 증강 어빌리티 베이스.
  * Content/Blueprint/Augment/GA_Aug_ProjectileBurst 의 C++ 부모 클래스.
  */
 UCLASS(Blueprintable)
@@ -124,6 +164,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Augment|ProjectileBurst")
 	float BurstAPScaling = 0.45f;
+
+	/** 폭발 시 재생할 VFX (비워두면 NS_Free_Spells_Explosion 자동 로드) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Augment|ProjectileBurst")
+	TObjectPtr<UFXSystemAsset> BurstVFX = nullptr;
 
 	virtual void OnSkillEvent_Implementation(FGameplayTag EventTag, FVector Location, AActor* Target) override;
 };
