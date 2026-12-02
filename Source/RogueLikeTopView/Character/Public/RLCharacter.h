@@ -298,6 +298,14 @@ public:
 	UFUNCTION(BlueprintCallable, Exec, Category = "Reward")
 	void TestOpenRewardUI();
 
+	// ★ 증강 3지선다 UI 즉시 테스트용 콘솔 명령어
+	UFUNCTION(BlueprintCallable, Exec, Category = "Cheat|Reward")
+	void TestOpenAugmentUI();
+
+	// ★ 새 런 시작 시 시작 증강 3지선다 팝업 표시 여부 (이어하기/포탈 이동 시에는 뜨지 않음)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Reward|Augment")
+	bool bShowStartingAugmentOnNewRun = true;
+
 	// 미선택 레벨업 보상 카드 조회/복원/완료 처리 (저장/이어하기 연동)
 	int32 GetPendingLevelUpRewardCount() const { return PendingLevelUpRewardCount; }
 	TArray<FRLRewardData> GetActiveLevelUpRewardOptions() const;
@@ -444,6 +452,10 @@ protected:
 	TWeakObjectPtr<URLRewardSelectWidget> ActiveLevelUpRewardWidget;
 
 	void OpenPendingLevelUpRewardUI();
+
+	// 새 런 시작 시 시작 증강 3지선다를 살짝 지연 팝업시키기 위한 타이머
+	FTimerHandle StartingAugmentTimerHandle;
+	void OpenStartingAugmentRewardUI();
 
 	void ResetDashCooldown();
 	void EndInvincibility();

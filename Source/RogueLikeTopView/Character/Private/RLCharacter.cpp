@@ -269,6 +269,12 @@ void ARLCharacter::BeginPlay()
                 {
                     RewardSys->ResetAcquiredRewards();
                 }
+
+                // ★ 새 런 시작 시 시작 증강 3지선다 팝업 (메인 메뉴 제외, 이어하기/포탈 이동 분기에서는 실행되지 않음)
+                if (bShowStartingAugmentOnNewRun && !CurrentMap.Contains(TEXT("MainMenu"), ESearchCase::IgnoreCase))
+                {
+                    GetWorldTimerManager().SetTimer(StartingAugmentTimerHandle, this, &ARLCharacter::OpenStartingAugmentRewardUI, 0.35f, false);
+                }
             }
         }
     }
@@ -652,6 +658,39 @@ void ARLCharacter::OnLevelUpRewardClaimed()
     if (PendingLevelUpRewardCount > 0)
     {
         GetWorldTimerManager().SetTimer(LevelUpRewardTimerHandle, this, &ARLCharacter::OpenPendingLevelUpRewardUI, 0.2f, false);
+    }
+}
+
+void ARLCharacter::TestOpenAugmentUI()
+{
+    OpenStartingAugmentRewardUI();
+}
+
+void ARLCharacter::OpenStartingAugmentRewardUI()
+{
+    URLRewardSubsystem* Subsystem = URLRewardSubsystem::GetRewardSubsystem(this);
+    if (!Subsystem)
+    {
+        return;
+    }
+
+    const TArray<FRLRewardData> AugmentCards = Subsystem->RollAugments(this, 3);
+    if (AugmentCards.Num() == 0)
+    {
+        return;
+    }
+
+    APlayerController* PC = Cast<APlayerController>(GetController());
+    TSubclassOf<URLRewardSelectWidget> TargetWidgetClass = LoadClass<URLRewardSelectWidget>(
+        nullptr, TEXT("/Game/Blueprint/UI/WBP_RewardSelect.WBP_RewardSelect_C"));
+
+    if (PC && TargetWidgetClass)
+    {
+        if (URLRewardSelectWidget* Widget = CreateWidget<URLRewardSelectWidget>(PC, TargetWidgetClass))
+        {
+            Widget->AddToViewport(50);
+            Widget->InitializeWidget(this, AugmentCards, nullptr, ERLRewardTriggerSource::Chest);
+        }
     }
 }
 

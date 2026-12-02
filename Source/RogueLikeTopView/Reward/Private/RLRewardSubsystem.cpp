@@ -2,8 +2,11 @@
 #include "RLCharacter.h"
 #include "RLStatComponent.h"
 #include "RLHealthComponent.h"
+#include "RLSkillComponent.h"
+#include "RLAugmentData.h"
 #include "RLRewardDataAsset.h"
 #include "RLItemPoolDataAsset.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/Engine.h"
 #include "Kismet/GameplayStatics.h"
@@ -21,6 +24,8 @@ void URLRewardSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		BuildDefaultRewardPool();
 	}
+
+	LoadAugmentPoolFromAssets();
 }
 
 URLRewardSubsystem* URLRewardSubsystem::GetRewardSubsystem(const UObject* WorldContextObject)
@@ -148,11 +153,222 @@ TArray<FRLRewardData> URLRewardSubsystem::RollRewards(int32 Count)
 	return SelectedRewards;
 }
 
+void URLRewardSubsystem::RegisterAugmentData(URLAugmentData* Augment)
+{
+	if (Augment && !AugmentPool.Contains(Augment))
+	{
+		AugmentPool.Add(Augment);
+	}
+}
+
+void URLRewardSubsystem::LoadAugmentPoolFromAssets()
+{
+	AugmentPool.Reset();
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+	FARFilter Filter;
+	Filter.PackagePaths.Add(FName(TEXT("/Game/DataAsset/Augment")));
+	Filter.bRecursivePaths = true;
+	Filter.ClassPaths.Add(URLAugmentData::StaticClass()->GetClassPathName());
+	Filter.bRecursiveClasses = true;
+
+	TArray<FAssetData> FoundAssets;
+	AssetRegistry.GetAssets(Filter, FoundAssets);
+
+	for (const FAssetData& AssetData : FoundAssets)
+	{
+		if (URLAugmentData* LoadedAugment = Cast<URLAugmentData>(AssetData.GetAsset()))
+		{
+			AugmentPool.AddUnique(LoadedAugment);
+		}
+	}
+}
+
+namespace
+{
+	FString GetSkillSlotShortLabel(ESkillSlot Slot)
+	{
+		switch (Slot)
+		{
+		case ESkillSlot::Slot_LMB: return TEXT("평타");
+		case ESkillSlot::Slot_Q:   return TEXT("Q");
+		case ESkillSlot::Slot_W:   return TEXT("W");
+		case ESkillSlot::Slot_E:   return TEXT("E");
+		case ESkillSlot::Slot_R:   return TEXT("R");
+		default:                   return TEXT("스킬");
+		}
+	}
+}
+
+TArray<FRLRewardData> URLRewardSubsystem::RollAugments(ARLCharacter* Character, int32 Count)
+{
+	TArray<FRLRewardData> SelectedCards;
+	if (!Character || Count <= 0)
+	{
+		return SelectedCards;
+	}
+
+	URLSkillComponent* SkillComp = Character->GetSkillComponent();
+	if (!SkillComp)
+	{
+		return SelectedCards;
+	}
+
+	if (AugmentPool.Num() == 0)
+	{
+		LoadAugmentPoolFromAssets();
+	}
+	if (AugmentPool.Num() == 0)
+	{
+		return SelectedCards;
+	}
+
+	// 이번 판에 이미 고른 증강 수집 (중복 등장 방지, SoftObjectPath 기준으로 세이브 복원 후에도 일치)
+	TSet<FSoftObjectPath> AlreadyChosenAugments;
+	for (const TPair<ESkillSlot, TObjectPtr<URLAugmentData>>& Pair : SkillComp->GetAppliedAugments())
+	{
+		if (Pair.Value)
+		{
+			AlreadyChosenAugments.Add(FSoftObjectPath(Pair.Value.Get()));
+		}
+	}
+	for (const FRLAcquiredReward& Acquired : AcquiredRewards)
+	{
+		if (!Acquired.Reward.Augment.IsNull())
+		{
+			AlreadyChosenAugments.Add(Acquired.Reward.Augment.ToSoftObjectPath());
+		}
+	}
+
+	// 증강이 아직 붙지 않은 장착 슬롯 목록
+	TArray<ESkillSlot> AvailableSlots;
+	for (const TPair<ESkillSlot, URLSkillData*>& Pair : SkillComp->GetEquippedSkills())
+	{
+		if (Pair.Value && !SkillComp->HasAugment(Pair.Key))
+		{
+			AvailableSlots.Add(Pair.Key);
+		}
+	}
+	if (AvailableSlots.Num() == 0)
+	{
+		return SelectedCards;
+	}
+
+	// ★ 증강 단위로 후보를 묶어 SelectionWeight가 슬롯 개수에 의해 왜곡되지 않도록 함
+	struct FAugmentCandidate
+	{
+		URLAugmentData* Augment = nullptr;
+		TArray<ESkillSlot> ValidSlots;
+	};
+
+	TArray<FAugmentCandidate> Candidates;
+	for (URLAugmentData* Augment : AugmentPool)
+	{
+		if (!Augment || AlreadyChosenAugments.Contains(FSoftObjectPath(Augment)))
+		{
+			continue;
+		}
+
+		FAugmentCandidate Candidate;
+		Candidate.Augment = Augment;
+		for (ESkillSlot Slot : AvailableSlots)
+		{
+			if (SkillComp->CanApplyAugment(Slot, Augment))
+			{
+				Candidate.ValidSlots.Add(Slot);
+			}
+		}
+
+		if (Candidate.ValidSlots.Num() > 0)
+		{
+			Candidates.Add(MoveTemp(Candidate));
+		}
+	}
+
+	const int32 DesiredCount = FMath::Min(Count, Candidates.Num());
+	for (int32 PickIndex = 0; PickIndex < DesiredCount; ++PickIndex)
+	{
+		float TotalWeight = 0.0f;
+		for (const FAugmentCandidate& Cand : Candidates)
+		{
+			TotalWeight += FMath::Max(0.01f, Cand.Augment->SelectionWeight);
+		}
+
+		float RandomWeight = FMath::FRandRange(0.0f, TotalWeight);
+		int32 ChosenIdx = 0;
+		for (int32 i = 0; i < Candidates.Num(); ++i)
+		{
+			const float W = FMath::Max(0.01f, Candidates[i].Augment->SelectionWeight);
+			if (RandomWeight <= W)
+			{
+				ChosenIdx = i;
+				break;
+			}
+			RandomWeight -= W;
+		}
+
+		const FAugmentCandidate Chosen = Candidates[ChosenIdx];
+		Candidates.RemoveAtSwap(ChosenIdx);
+
+		const ESkillSlot ChosenSlot = Chosen.ValidSlots[FMath::RandRange(0, Chosen.ValidSlots.Num() - 1)];
+		const URLSkillData* TargetSkill = SkillComp->GetOriginalSkill(ChosenSlot);
+
+		FRLRewardData Card;
+		Card.RewardID = !Chosen.Augment->AugmentID.IsNone() ? Chosen.Augment->AugmentID : Chosen.Augment->GetFName();
+		const FString SlotLabel = GetSkillSlotShortLabel(ChosenSlot);
+		const FText AugName = !Chosen.Augment->DisplayName.IsEmpty()
+			? Chosen.Augment->DisplayName
+			: FText::FromName(Card.RewardID);
+		Card.RewardName = FText::FromString(FString::Printf(TEXT("[%s] %s"), *SlotLabel, *AugName.ToString()));
+		Card.Description = Chosen.Augment->Description;
+		Card.Rarity = ERLRewardRarity::Epic;
+		Card.SelectionWeight = Chosen.Augment->SelectionWeight;
+		Card.Augment = Chosen.Augment;
+		Card.AugmentSlot = ChosenSlot;
+
+		if (Chosen.Augment->Icon)
+		{
+			Card.Icon = Chosen.Augment->Icon.Get();
+		}
+		else if (TargetSkill && TargetSkill->SkillIcon)
+		{
+			Card.Icon = TargetSkill->SkillIcon;
+		}
+
+		SelectedCards.Add(MoveTemp(Card));
+	}
+
+	return SelectedCards;
+}
+
 bool URLRewardSubsystem::ApplyReward(ARLCharacter* TargetCharacter, const FRLRewardData& Reward, bool bShowPickupMessage)
 {
 	if (!TargetCharacter)
 	{
 		return false;
+	}
+
+	// ★ 스킬 증강 보상 처리
+	if (Reward.IsAugmentReward())
+	{
+		URLSkillComponent* SkillComp = TargetCharacter->GetSkillComponent();
+		URLAugmentData* LoadedAugment = Reward.Augment.LoadSynchronous();
+		if (!SkillComp || !LoadedAugment || !SkillComp->ApplyAugment(Reward.AugmentSlot, LoadedAugment))
+		{
+			return false;
+		}
+
+		if (bShowPickupMessage && GEngine)
+		{
+			const FString Msg = FString::Printf(TEXT("⚡ [스킬 증강!] %s"), *Reward.RewardName.ToString());
+			GEngine->AddOnScreenDebugMessage(-1, 3.5f, FRLRewardData::GetAugmentColor().ToFColor(true), Msg);
+		}
+
+		RecordAcquiredReward(Reward);
+		OnRewardApplied.Broadcast(TargetCharacter, Reward);
+		return true;
 	}
 
 	URLStatComponent* StatComp = TargetCharacter->GetStatComponent();
@@ -208,6 +424,11 @@ bool URLRewardSubsystem::ApplyReward(ARLCharacter* TargetCharacter, const FRLRew
 
 bool URLRewardSubsystem::IsPersistentReward(const FRLRewardData& Reward)
 {
+	if (Reward.IsAugmentReward())
+	{
+		return true;
+	}
+
 	// HealPercent(체력 회복)는 받는 순간 끝나는 효과라, 그것만 있는 보상은 "빌드"에 남지 않는다.
 	for (const FRLStatBonus& Bonus : Reward.StatBonuses)
 	{

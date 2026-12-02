@@ -318,6 +318,8 @@ void ARLEnemyCharacter::HandleDeath()
 			// 보스가 떨어뜨린 이 상자 하나만 추적 → 보상 수령이 끝나면 승리 화면
 			if (BossChest)
 			{
+				BossChest->bGrantsAugments = true;
+
 				if (ARLPlayerController* PC = Cast<ARLPlayerController>(UGameplayStatics::GetPlayerController(this, 0)))
 				{
 					PC->WatchBossRewardChest(BossChest);
@@ -373,7 +375,10 @@ void ARLEnemyCharacter::HandleDeath()
 
 				FActorSpawnParameters SpawnParams;
 				SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-				GetWorld()->SpawnActor<ARLRewardChest>(TargetChestClass, SpawnLoc, FRotator::ZeroRotator, SpawnParams);
+				if (ARLRewardChest* EliteChest = GetWorld()->SpawnActor<ARLRewardChest>(TargetChestClass, SpawnLoc, FRotator::ZeroRotator, SpawnParams))
+				{
+					EliteChest->bGrantsAugments = true;
+				}
 			}
 		}
 

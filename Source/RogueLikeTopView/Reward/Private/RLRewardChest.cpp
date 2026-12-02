@@ -174,7 +174,16 @@ void ARLRewardChest::OpenChest(ARLCharacter* Interactor)
 		return;
 	}
 
-	TArray<FRLRewardData> Rewards = Subsystem->RollRewards(CardCount);
+	TArray<FRLRewardData> Rewards;
+	if (bGrantsAugments)
+	{
+		Rewards = Subsystem->RollAugments(Interactor, CardCount);
+	}
+	// 증강을 붙일 슬롯이나 조건 통과 증강이 없으면 일반 보상 카드로 대체
+	if (Rewards.Num() == 0)
+	{
+		Rewards = Subsystem->RollRewards(CardCount);
+	}
 
 	// 1. UI 위젯이 있으면 화면에 3지선다 팝업
 	APlayerController* PC = Cast<APlayerController>(Interactor->GetController());

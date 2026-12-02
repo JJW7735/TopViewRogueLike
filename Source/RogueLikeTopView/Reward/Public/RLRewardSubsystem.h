@@ -7,6 +7,7 @@
 
 class ARLCharacter;
 class URLRewardDataAsset;
+class URLAugmentData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnRewardAppliedSignature, ARLCharacter*, TargetCharacter, const FRLRewardData&, Reward);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnAcquiredRewardsChangedSignature);
@@ -32,6 +33,23 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Reward")
 	TArray<FRLRewardData> RollRewards(int32 Count = 3);
+
+	/**
+	 * ★ 증강 3지선다 추첨:
+	 * (증강이 아직 없는 슬롯 × 조건을 통과하는 증강) 중 이번 판에 아직 고르지 않은 서로 다른 증강을
+	 * 증강 DA의 SelectionWeight만 사용해 최대 Count개 뽑아 FRLRewardData 카드 배열로 반환합니다.
+	 * 붙일 수 있는 증강/슬롯이 없으면 빈 배열을 반환합니다 (호출 측에서 일반 카드로 폴백).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Reward|Augment")
+	TArray<FRLRewardData> RollAugments(ARLCharacter* Character, int32 Count = 3);
+
+	/** 외부 증강 DataAsset을 풀에 수동 등록합니다 (기본은 /Game/DataAsset/Augment/ 자동 스캔). */
+	UFUNCTION(BlueprintCallable, Category = "Reward|Augment")
+	void RegisterAugmentData(URLAugmentData* Augment);
+
+	/** 증강 풀을 /Game/DataAsset/Augment/에서 다시 로드합니다. */
+	UFUNCTION(BlueprintCallable, Category = "Reward|Augment")
+	void LoadAugmentPoolFromAssets();
 
 	/**
 	 * 보상 카드/상점 축복의 스탯/회복 효과를 대상 캐릭터에 즉시 적용합니다. (스탯 보너스 적용 경로는 여기 하나)
@@ -75,6 +93,10 @@ public:
 protected:
 	UPROPERTY()
 	TArray<FRLRewardData> RewardPool;
+
+	/** Content/DataAsset/Augment/에서 자동 수집된 전체 증강 DA 풀 */
+	UPROPERTY()
+	TArray<TObjectPtr<URLAugmentData>> AugmentPool;
 
 	// 이번 판 획득 기록. GameInstance 서브시스템이라 스테이지 이동(OpenLevel)에도 유지된다.
 	// 이어하기용으로 FRLRunSaveData::AcquiredRewards에도 저장된다.

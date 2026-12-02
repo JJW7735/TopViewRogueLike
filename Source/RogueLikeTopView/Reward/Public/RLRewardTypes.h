@@ -1,7 +1,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RLSkillData.h"
 #include "RLRewardTypes.generated.h"
+
+class URLAugmentData;
 
 /**
  * 보상 카드의 희귀도 등급
@@ -96,6 +99,23 @@ struct FRLRewardData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reward")
 	float SelectionWeight = 1.0f;
 
+	// ★ 스킬 증강 보상 (Augment가 유효하면 스탯 보너스 대신 AugmentSlot에 증강을 적용)
+	// USaveGame(AcquiredRewards) 직렬화를 위해 TSoftObjectPtr 사용
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reward|Augment")
+	TSoftObjectPtr<URLAugmentData> Augment;
+
+	// ★ 증강이 적용될 대상 스킬 슬롯 (LMB / Q / W / E / R)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reward|Augment")
+	ESkillSlot AugmentSlot = ESkillSlot::Slot_Q;
+
+	bool IsAugmentReward() const { return !Augment.IsNull(); }
+
+	// 증강 카드 전용 테두리/테마 색상 (일반 희귀도 색과 구분되는 에메랄드 시안)
+	static FLinearColor GetAugmentColor()
+	{
+		return FLinearColor(0.10f, 0.92f, 0.78f, 1.0f);
+	}
+
 	// 희귀도에 맞는 테마 색상 반환 (UI 테두리/빛 연출용)
 	static FLinearColor GetRarityColor(ERLRewardRarity InRarity)
 	{
@@ -116,7 +136,7 @@ struct FRLRewardData
 
 	FLinearColor GetRarityColor() const
 	{
-		return GetRarityColor(Rarity);
+		return IsAugmentReward() ? GetAugmentColor() : GetRarityColor(Rarity);
 	}
 
 	// 희귀도 표시 문자열

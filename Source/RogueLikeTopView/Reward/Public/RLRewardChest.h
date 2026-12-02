@@ -64,6 +64,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
 	FText InteractPromptText;
 
+	/** true면 일반 스탯 카드 대신 스킬 증강 3지선다를 추첨 (보스/중간보스 상자). 붙일 증강이 없으면 일반 카드로 대체 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reward|Chest")
+	bool bGrantsAugments = false;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
