@@ -3,6 +3,7 @@
 #include "RLCharacter.h"
 #include "RLHealthComponent.h"
 #include "RLSkillData.h"
+#include "RLGameplayTags.h"
 #include "RLGameplayCueNotifies.h"
 #include "Sound/SoundBase.h"
 #include "Particles/ParticleSystem.h"
@@ -279,9 +280,64 @@ void URLCombatFeedbackSubsystem::SpawnFXAtTransform(UFXSystemAsset* FXAsset, con
 	}
 }
 
-UFXSystemAsset* URLCombatFeedbackSubsystem::ResolveHitVFXAndColor(const URLSkillData* SkillData, bool bIsCritical, FLinearColor& OutLightColor) const
+UFXSystemAsset* URLCombatFeedbackSubsystem::ResolveHitVFXAndColor(const URLSkillData* SkillData, bool bIsCritical, FLinearColor& OutLightColor, const FGameplayTag& ElementTag) const
 {
 	OutLightColor = bIsCritical ? FLinearColor(1.0f, 0.55f, 0.1f) : FLinearColor(1.0f, 0.90f, 0.75f);
+
+	const FGameplayTag ResolvedElement = ElementTag.IsValid()
+		? ElementTag
+		: (SkillData ? SkillData->GetElementTag() : FGameplayTag());
+
+	// ★ 1. 속성 태그(Skill.Element.*) 기반 광원 색 및 타격 이펙트 판정 (이름 추측 대체)
+	if (ResolvedElement == RLGameplayTags::Skill_Element_Fire)
+	{
+		OutLightColor = FLinearColor(1.0f, 0.32f, 0.05f);
+		if (SkillData && SkillData->HitVFX)
+		{
+			return SkillData->HitVFX.Get();
+		}
+		if (bEnableAutoSkillVFX)
+		{
+			if (bIsCritical)
+			{
+				return FireCritExplosionVFX ? FireCritExplosionVFX.Get() : (FireHitVFX ? FireHitVFX.Get() : DefaultCritHitVFX.Get());
+			}
+			return FireHitVFX ? FireHitVFX.Get() : DefaultNormalHitVFX.Get();
+		}
+		return bIsCritical ? DefaultCritHitVFX.Get() : DefaultNormalHitVFX.Get();
+	}
+
+	if (ResolvedElement == RLGameplayTags::Skill_Element_Ice)
+	{
+		OutLightColor = FLinearColor(0.35f, 0.85f, 1.0f);
+		if (SkillData && SkillData->HitVFX)
+		{
+			return SkillData->HitVFX.Get();
+		}
+		if (bEnableAutoSkillVFX)
+		{
+			if (bIsCritical && ArcaneCritHitVFX)
+			{
+				return ArcaneCritHitVFX.Get();
+			}
+			return ArcaneNormalHitVFX ? ArcaneNormalHitVFX.Get() : DefaultNormalHitVFX.Get();
+		}
+		return bIsCritical ? DefaultCritHitVFX.Get() : DefaultNormalHitVFX.Get();
+	}
+
+	if (ResolvedElement == RLGameplayTags::Skill_Element_Lightning)
+	{
+		OutLightColor = FLinearColor(0.20f, 0.78f, 1.0f);
+		if (SkillData && SkillData->HitVFX)
+		{
+			return SkillData->HitVFX.Get();
+		}
+		if (bEnableAutoSkillVFX)
+		{
+			return LightningHitVFX ? LightningHitVFX.Get() : DefaultNormalHitVFX.Get();
+		}
+		return bIsCritical ? DefaultCritHitVFX.Get() : DefaultNormalHitVFX.Get();
+	}
 
 	if (SkillData && SkillData->HitVFX)
 	{
@@ -297,25 +353,7 @@ UFXSystemAsset* URLCombatFeedbackSubsystem::ResolveHitVFXAndColor(const URLSkill
 	const FString SkillId = SkillData->SkillName.ToString().ToLower();
 	const FString Combined = AssetName + TEXT(" ") + SkillId;
 
-	// 1. 화염 스킬 (Fireball, Inferno, Explosion/Meteor)
-	if (Combined.Contains(TEXT("fire")) || Combined.Contains(TEXT("inferno")) || Combined.Contains(TEXT("explosion")) || Combined.Contains(TEXT("meteor")))
-	{
-		OutLightColor = FLinearColor(1.0f, 0.32f, 0.05f);
-		if (bIsCritical || Combined.Contains(TEXT("explosion")) || Combined.Contains(TEXT("meteor")))
-		{
-			return FireCritExplosionVFX ? FireCritExplosionVFX.Get() : (FireHitVFX ? FireHitVFX.Get() : DefaultCritHitVFX.Get());
-		}
-		return FireHitVFX ? FireHitVFX.Get() : DefaultNormalHitVFX.Get();
-	}
-
-	// 2. 번개/뇌전 스킬 (Lightning)
-	if (Combined.Contains(TEXT("lightning")) || Combined.Contains(TEXT("thunder")) || Combined.Contains(TEXT("shock")))
-	{
-		OutLightColor = FLinearColor(0.20f, 0.78f, 1.0f);
-		return LightningHitVFX ? LightningHitVFX.Get() : DefaultNormalHitVFX.Get();
-	}
-
-	// 3. 소서리스 평타 / 비전 마법 / 원거리 검기(차크라샷)
+	// 2. 무속성 마법/비전 계열 (AP 스케일링 우선)
 	if (Combined.Contains(TEXT("sorceress")) || Combined.Contains(TEXT("chakra")) || SkillData->APScaling > SkillData->ADScaling)
 	{
 		OutLightColor = FLinearColor(0.70f, 0.35f, 1.0f);
@@ -326,7 +364,7 @@ UFXSystemAsset* URLCombatFeedbackSubsystem::ResolveHitVFXAndColor(const URLSkill
 		return ArcaneNormalHitVFX ? ArcaneNormalHitVFX.Get() : DefaultNormalHitVFX.Get();
 	}
 
-	// 4. 블레이드 / 참격 계열 (Blade)
+	// 3. 블레이드 / 참격 계열 (Blade)
 	if (Combined.Contains(TEXT("blade")) || Combined.Contains(TEXT("slash")))
 	{
 		OutLightColor = FLinearColor(1.0f, 0.22f, 0.18f);
@@ -337,7 +375,7 @@ UFXSystemAsset* URLCombatFeedbackSubsystem::ResolveHitVFXAndColor(const URLSkill
 		return DefaultNormalHitVFX.Get();
 	}
 
-	// 5. 디스트로이어 / 중전사 강타 계열 (Destroyer)
+	// 4. 디스트로이어 / 중전사 강타 계열 (Destroyer)
 	if (Combined.Contains(TEXT("destroyer")) || SkillData->CastType == ESkillCastType::Charge || SkillData->CastType == ESkillCastType::ChargeDash)
 	{
 		OutLightColor = bIsCritical ? FLinearColor(1.0f, 0.65f, 0.15f) : FLinearColor(0.45f, 1.0f, 0.60f);
@@ -434,7 +472,7 @@ void URLCombatFeedbackSubsystem::PlayAutoSkillCastSFX(ARLCharacter* Caster, cons
 	PlayRandomSFXFromPool(WeaponSwingSFXPool, CasterLoc, 0.10f, 0.95f, 1.08f);
 }
 
-void URLCombatFeedbackSubsystem::PlayAutoHitImpactSFX(ARLCharacter* Victim, ARLCharacter* Attacker, const URLSkillData* SkillData, bool bIsCritical, const FVector& ImpactLocation)
+void URLCombatFeedbackSubsystem::PlayAutoHitImpactSFX(ARLCharacter* Victim, ARLCharacter* Attacker, const URLSkillData* SkillData, bool bIsCritical, const FVector& ImpactLocation, const FGameplayTag& ElementTag)
 {
 	if (!Victim)
 	{
@@ -459,6 +497,27 @@ void URLCombatFeedbackSubsystem::PlayAutoHitImpactSFX(ARLCharacter* Victim, ARLC
 		return;
 	}
 
+	const FGameplayTag ResolvedElement = ElementTag.IsValid()
+		? ElementTag
+		: (SkillData ? SkillData->GetElementTag() : FGameplayTag());
+
+	// 2. 속성 태그 기반 적중음
+	if (ResolvedElement == RLGameplayTags::Skill_Element_Fire)
+	{
+		PlayRandomSFXFromPool(FireHitSFXPool, ImpactLocation, bIsCritical ? 0.17f : 0.13f, 0.88f, 1.02f);
+		return;
+	}
+	if (ResolvedElement == RLGameplayTags::Skill_Element_Lightning)
+	{
+		PlayRandomSFXFromPool(LightningHitSFXPool, ImpactLocation, bIsCritical ? 0.13f : 0.10f, 1.04f, 1.18f);
+		return;
+	}
+	if (ResolvedElement == RLGameplayTags::Skill_Element_Ice)
+	{
+		PlayRandomSFXFromPool(ArcaneHitSFXPool, ImpactLocation, bIsCritical ? 0.15f : 0.12f, 1.08f, 1.22f);
+		return;
+	}
+
 	const FString SkillCombined = SkillData
 		? (SkillData->GetName() + TEXT(" ") + SkillData->SkillName.ToString()).ToLower()
 		: TEXT("");
@@ -467,27 +526,17 @@ void URLCombatFeedbackSubsystem::PlayAutoHitImpactSFX(ARLCharacter* Victim, ARLC
 		: TEXT("");
 	const FString Combined = SkillCombined + TEXT(" ") + AttackerName;
 
-	// 2. 화염 계열 적중 (Fireball, Inferno, Explosion, Meteor)
-	if (Combined.Contains(TEXT("fire")) || Combined.Contains(TEXT("inferno")) || Combined.Contains(TEXT("explosion")) || Combined.Contains(TEXT("meteor")))
-	{
-		PlayRandomSFXFromPool(FireHitSFXPool, ImpactLocation, bIsCritical ? 0.17f : 0.13f, 0.88f, 1.02f);
-	}
-	// 3. 번개/뇌전 계열 적중 (Lightning)
-	else if (Combined.Contains(TEXT("lightning")) || Combined.Contains(TEXT("thunder")) || Combined.Contains(TEXT("shock")))
-	{
-		PlayRandomSFXFromPool(LightningHitSFXPool, ImpactLocation, bIsCritical ? 0.13f : 0.10f, 1.04f, 1.18f);
-	}
-	// 4. 소서리스 평타 / 비전 마법 / 차크라 원거리 적중
-	else if (Combined.Contains(TEXT("sorceress")) || Combined.Contains(TEXT("chakra")) || (SkillData && SkillData->APScaling > SkillData->ADScaling))
+	// 3. 소서리스 평타 / 비전 마법 / 차크라 원거리 적중
+	if (Combined.Contains(TEXT("sorceress")) || Combined.Contains(TEXT("chakra")) || (SkillData && SkillData->APScaling > SkillData->ADScaling))
 	{
 		PlayRandomSFXFromPool(ArcaneHitSFXPool, ImpactLocation, bIsCritical ? 0.15f : 0.12f, 0.95f, 1.08f);
 	}
-	// 5. 디스트로이어 / 둔기 강타 계열 적중
+	// 4. 디스트로이어 / 둔기 강타 계열 적중
 	else if (Combined.Contains(TEXT("destroyer")) || (SkillData && (SkillData->CastType == ESkillCastType::Charge || SkillData->CastType == ESkillCastType::ChargeDash)))
 	{
 		PlayRandomSFXFromPool(HeavyBluntHitSFXPool, ImpactLocation, bIsCritical ? 0.18f : 0.14f, 0.84f, 0.96f);
 	}
-	// 6. 블레이드 / 기본 참격 적중
+	// 5. 블레이드 / 기본 참격 적중
 	else
 	{
 		PlayRandomSFXFromPool(BladeHitSFXPool, ImpactLocation, bIsCritical ? 0.16f : 0.13f, 0.94f, 1.08f);
@@ -758,6 +807,7 @@ void URLCombatFeedbackSubsystem::PushDamageContext(AActor* Attacker, const FRLDa
 	Context.EvaluatedDamage = DamageData.BaseDamage;
 	Context.HitStopDuration = DamageData.HitStopDuration > 0.0f ? DamageData.HitStopDuration : 0.055f;
 	Context.bIsCritical = DamageData.bIsCritical;
+	Context.ElementTag = DamageData.Element;
 	Context.Timestamp = FPlatformTime::Seconds();
 
 	PendingContexts.Add(Attacker, Context);
@@ -776,6 +826,7 @@ void URLCombatFeedbackSubsystem::RegisterDamageSourceActor(AActor* SourceActor, 
 	Context.EvaluatedDamage = DamageData.BaseDamage;
 	Context.HitStopDuration = DamageData.HitStopDuration > 0.0f ? DamageData.HitStopDuration : 0.055f;
 	Context.bIsCritical = DamageData.bIsCritical;
+	Context.ElementTag = DamageData.Element;
 	Context.Timestamp = FPlatformTime::Seconds();
 
 	PendingContexts.Add(SourceActor, Context);
@@ -846,7 +897,7 @@ bool URLCombatFeedbackSubsystem::IsCurrentHitCritical(AActor* DamageCauser) cons
 
 void URLCombatFeedbackSubsystem::NotifyCharacterDamaged(ARLCharacter* Victim, float Damage, AActor* DamageCauser)
 {
-	if (!Victim || Damage <= 0.0f || GlobalFeedbackIntensity <= 0.0f)
+	if (!Victim || Damage <= 0.0f || GlobalFeedbackIntensity <= 0.0f || SuppressFeedbackDepth > 0)
 	{
 		return;
 	}
@@ -901,8 +952,11 @@ void URLCombatFeedbackSubsystem::NotifyCharacterDamaged(ARLCharacter* Victim, fl
 	}
 
 	// 2. 스킬 속성별 고유 타격 이펙트(HitVFX) 및 광원 색상 결정
+	const FGameplayTag EffectiveElement = (Ctx && Ctx->ElementTag.IsValid())
+		? Ctx->ElementTag
+		: (SkillData ? SkillData->GetElementTag() : FGameplayTag());
 	FLinearColor ElementLightColor;
-	UFXSystemAsset* VFXToSpawn = ResolveHitVFXAndColor(SkillData, bIsCritical, ElementLightColor);
+	UFXSystemAsset* VFXToSpawn = ResolveHitVFXAndColor(SkillData, bIsCritical, ElementLightColor, EffectiveElement);
 
 	// 3. 피격 메시 탄성 스케일 펀치(Squash & Stretch) + 속성별 오버레이 발광 플래시
 	const FVector ImpactLoc = Victim->GetActorLocation();
@@ -932,7 +986,7 @@ void URLCombatFeedbackSubsystem::NotifyCharacterDamaged(ARLCharacter* Victim, fl
 	}
 	else
 	{
-		PlayAutoHitImpactSFX(Victim, AttackerChar, SkillData, bIsCritical, ImpactLoc);
+		PlayAutoHitImpactSFX(Victim, AttackerChar, SkillData, bIsCritical, ImpactLoc, EffectiveElement);
 	}
 
 	// 5. 절제된 카메라 쉐이크 & 줌 펀치

@@ -15,6 +15,7 @@ class URLSkillComponent;
 class URLSkillData;
 class URLStatComponent;
 class URLInventoryComponent;
+class URLElementStatusComponent;
 class ARLPortal;
 class ARLRewardChest;
 class URLRewardSelectWidget;
@@ -41,6 +42,12 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	URLInventoryComponent* GetInventoryComponent() const { return InventoryComp; }
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Element")
+	URLElementStatusComponent* GetElementStatusComponent() const { return ElementStatusComp; }
+
+	UFUNCTION(BlueprintPure, Category = "Combat")
+	URLHealthComponent* GetHealthComponent() const { return HealthComp; }
 
 	// ★ 진영(팀) 구분. 같은 팀끼리는 ReceiveCustomDamage에서 서로 피해를 주지 않습니다.
 	// 플레이어 캐릭터 BP는 클래스 디폴트값에서 Player로 바꿔주고, 몬스터 BP는 기본값(Enemy)을 그대로 사용하면 됩니다.
@@ -377,6 +384,10 @@ protected:
 	// ★ 추가: 인벤토리 컴포넌트
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	class URLInventoryComponent* InventoryComp;
+
+	// ★ 추가: 속성 상태이상 컴포넌트 (화염/냉기/번개)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	URLElementStatusComponent* ElementStatusComp;
 
 	// ★ GAS: 어빌리티 시스템 + 전투 스탯 (HealthComp/StatComp를 단계적으로 대체 중)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")

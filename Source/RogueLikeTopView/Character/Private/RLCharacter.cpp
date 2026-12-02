@@ -6,6 +6,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "RLHealthComponent.h"
+#include "RLElementStatusComponent.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "RLSkillComponent.h"
@@ -147,6 +148,7 @@ ARLCharacter::ARLCharacter()
     SkillComp = CreateDefaultSubobject<URLSkillComponent>(TEXT("SkillComp"));
     StatComp = CreateDefaultSubobject<URLStatComponent>(TEXT("StatComp"));
     InventoryComp = CreateDefaultSubobject<URLInventoryComponent>(TEXT("InventoryComp"));
+    ElementStatusComp = CreateDefaultSubobject<URLElementStatusComponent>(TEXT("ElementStatusComp"));
 
     // AttributeSet은 Owner 액터의 서브오브젝트로 만들어두면 ASC가 초기화될 때 자동으로 등록합니다.
     AbilitySystemComp = CreateDefaultSubobject<URLAbilitySystemComponent>(TEXT("AbilitySystemComp"));
@@ -377,6 +379,12 @@ void ARLCharacter::ReceiveCustomDamage(const FRLDamageData& DamageData, const FH
     {
         ApplyStun(DamageData.StunDuration);
     }
+
+    // ★ 속성 상태이상 처리 (화염/냉기/번개). Element가 비어 있는 2차 피해(틱/폭발/연쇄)는 내부에서 무시
+    if (ElementStatusComp && DamageData.Element.IsValid() && FinalDamageAmount > 0.0f)
+    {
+        ElementStatusComp->ProcessElementalDamage(DamageData, FinalDamageAmount);
+    }
 }
 
 // ★ BP에서 FHitResult를 직접 조립하기 어려우니, ImpactPoint만 받아서 내부에서 FHitResult를 만들어
@@ -390,6 +398,11 @@ void ARLCharacter::ReceiveCustomDamageAtLocation(const FRLDamageData& DamageData
 
 void ARLCharacter::HandleDeath()
 {
+    if (ElementStatusComp)
+    {
+        ElementStatusComp->ClearAllStatuses();
+    }
+
     GEngine->AddOnScreenDebugMessage(-1, 3.0f, FColor::Black, FString::Printf(TEXT("💀 [%s] 체력이 0이 되어 사망했습니다!"), *GetName()));
 
     GetCharacterMovement()->DisableMovement();

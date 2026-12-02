@@ -31,6 +31,7 @@ struct FRLPendingDamageContext
 	float EvaluatedDamage = 0.0f;
 	float HitStopDuration = 0.055f;
 	bool bIsCritical = false;
+	FGameplayTag ElementTag;
 	double Timestamp = 0.0;
 };
 
@@ -144,6 +145,10 @@ public:
 	void NotifyCharacterDamaged(ARLCharacter* Victim, float Damage, AActor* DamageCauser);
 	void NotifyCharacterDied(ARLCharacter* DeadCharacter);
 
+	/** 화상 DoT 틱 등 보조 피해에서 역경직/카메라 쉐이크를 일시 억제할 때 사용 (짝으로 호출) */
+	void BeginSuppressFeedback() { ++SuppressFeedbackDepth; }
+	void EndSuppressFeedback() { SuppressFeedbackDepth = FMath::Max(0, SuppressFeedbackDepth - 1); }
+
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
@@ -153,11 +158,11 @@ private:
 	void HandleActorSpawned(AActor* SpawnedActor);
 
 	const FRLPendingDamageContext* FindMatchingContext(AActor* DamageCauser) const;
-	UFXSystemAsset* ResolveHitVFXAndColor(const URLSkillData* SkillData, bool bIsCritical, FLinearColor& OutLightColor) const;
+	UFXSystemAsset* ResolveHitVFXAndColor(const URLSkillData* SkillData, bool bIsCritical, FLinearColor& OutLightColor, const FGameplayTag& ElementTag = FGameplayTag()) const;
 	void SpawnFXAtTransform(UFXSystemAsset* FXAsset, const FVector& Location, const FRotator& Rotation = FRotator::ZeroRotator, const FVector& Scale = FVector::OneVector);
 
 	void PlayAutoSkillCastSFX(ARLCharacter* Caster, const URLSkillData* SkillData, const FVector& TargetLocation);
-	void PlayAutoHitImpactSFX(ARLCharacter* Victim, ARLCharacter* Attacker, const URLSkillData* SkillData, bool bIsCritical, const FVector& ImpactLocation);
+	void PlayAutoHitImpactSFX(ARLCharacter* Victim, ARLCharacter* Attacker, const URLSkillData* SkillData, bool bIsCritical, const FVector& ImpactLocation, const FGameplayTag& ElementTag = FGameplayTag());
 	void PlayRandomSFXFromPool(const TArray<TObjectPtr<USoundBase>>& Pool, const FVector& Location, float VolumeScale, float PitchMin, float PitchMax);
 
 	void TriggerMeshImpactAndFlash(ACharacter* Victim, const FVector& ImpactLocation, bool bIsCritical, const FLinearColor& ElementLightColor);
@@ -172,6 +177,8 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<URLCombatFeedbackListener>> Listeners;
+
+	int32 SuppressFeedbackDepth = 0;
 
 	// ==========================================
 	// 속성/공격 타입별 타격 이펙트 (Hit VFX) 캐시
