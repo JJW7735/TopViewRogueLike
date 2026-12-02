@@ -1,8 +1,10 @@
 ﻿#include "RLAugmentAbility.h"
 #include "RLCharacter.h"
 #include "RLStatComponent.h"
+#include "RLGroundAreaEffect.h"
 #include "RLGameplayTags.h"
 #include "AbilitySystemComponent.h"
+#include "Engine/World.h"
 
 URLAugmentAbility::URLAugmentAbility()
 {
@@ -108,4 +110,77 @@ FRLDamageData URLAugmentAbility::MakeAugmentDamageData(float BaseDamage, float A
 	}
 
 	return DamageData;
+}
+
+// ========================================================
+// URLGA_Aug_DashFireField: 돌진 끝 위치에 화염 장판 생성
+// ========================================================
+URLGA_Aug_DashFireField::URLGA_Aug_DashFireField()
+{
+}
+
+void URLGA_Aug_DashFireField::OnSkillEvent_Implementation(FGameplayTag EventTag, FVector Location, AActor* Target)
+{
+	if (EventTag != RLGameplayTags::Skill_Event_DashEnd || !OwnerCharacter)
+	{
+		return;
+	}
+
+	UWorld* World = OwnerCharacter->GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const FRLDamageData FieldDamage = MakeAugmentDamageData(
+		FieldBaseDamage, FieldADScaling, FieldAPScaling, RLGameplayTags::Skill_Element_Fire);
+
+	TSubclassOf<AActor> TargetClass = FireFieldClass;
+	if (!TargetClass)
+	{
+		TargetClass = LoadClass<AActor>(nullptr, TEXT("/Game/DataAsset/Sorceress/BluePrint/BP_Sorceress_W_Field.BP_Sorceress_W_Field_C"));
+	}
+
+	if (TargetClass)
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.Owner = OwnerCharacter;
+		SpawnParams.Instigator = OwnerCharacter;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+		if (AActor* Spawned = World->SpawnActor<AActor>(TargetClass, Location, FRotator::ZeroRotator, SpawnParams))
+		{
+			if (ARLGroundAreaEffect* GroundEffect = Cast<ARLGroundAreaEffect>(Spawned))
+			{
+				GroundEffect->DamageData = FieldDamage;
+				// SourceSkill은 비워두어 장판 틱이 스킬 이벤트를 무한 재발동하지 않도록 함
+				GroundEffect->SourceSkill = nullptr;
+			}
+			return;
+		}
+	}
+
+	// 장판 BP를 찾지 못한 경우 즉발 광역 화염 피해 폴백
+	OwnerCharacter->CreateLocationHitbox(Location, FallbackRadius, FieldDamage, false);
+}
+
+// ========================================================
+// URLGA_Aug_ProjectileBurst: 투사체 적중 지점 폭발
+// ========================================================
+URLGA_Aug_ProjectileBurst::URLGA_Aug_ProjectileBurst()
+{
+}
+
+void URLGA_Aug_ProjectileBurst::OnSkillEvent_Implementation(FGameplayTag EventTag, FVector Location, AActor* Target)
+{
+	if (EventTag != RLGameplayTags::Skill_Event_ProjectileHit || !OwnerCharacter)
+	{
+		return;
+	}
+
+	// 폭발 피해는 Element를 비워 2차 연쇄/무한 루프 방지
+	const FRLDamageData BurstDamage = MakeAugmentDamageData(
+		BurstBaseDamage, BurstADScaling, BurstAPScaling, FGameplayTag());
+
+	OwnerCharacter->CreateLocationHitbox(Location, BurstRadius, BurstDamage, false);
 }

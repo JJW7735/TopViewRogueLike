@@ -26,9 +26,10 @@ class ROGUELIKETOPVIEW_API URLAugmentAbility : public UGameplayAbility
 public:
 	URLAugmentAbility();
 
-	/** 파생 BP에서 구현할 스킬 이벤트 콜백 (자기 슬롯 스킬 이벤트에만 호출됨) */
-	UFUNCTION(BlueprintImplementableEvent, Category = "Augment")
+	/** 파생 BP/C++에서 구현할 스킬 이벤트 콜백 (자기 슬롯 스킬 이벤트에만 호출됨) */
+	UFUNCTION(BlueprintNativeEvent, Category = "Augment")
 	void OnSkillEvent(FGameplayTag EventTag, FVector Location, AActor* Target);
+	virtual void OnSkillEvent_Implementation(FGameplayTag EventTag, FVector Location, AActor* Target) {}
 
 	UFUNCTION(BlueprintPure, Category = "Augment")
 	ESkillSlot GetBoundSlot() const { return BoundSlot; }
@@ -67,4 +68,62 @@ private:
 
 	FGameplayTagContainer SubscribedEventTags;
 	FDelegateHandle EventDelegateHandle;
+};
+
+/**
+ * 돌진 종료(Skill.Event.DashEnd) 위치에 화염 장판(ARLGroundAreaEffect)을 생성하는 증강 어빌리티 베이스.
+ * Content/Blueprint/Augment/GA_Aug_DashFireField 의 C++ 부모 클래스.
+ */
+UCLASS(Blueprintable)
+class ROGUELIKETOPVIEW_API URLGA_Aug_DashFireField : public URLAugmentAbility
+{
+	GENERATED_BODY()
+
+public:
+	URLGA_Aug_DashFireField();
+
+	/** 스폰할 장판 액터 클래스 (비워두면 BP_Sorceress_W_Field 폴백) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Augment|DashFireField")
+	TSubclassOf<AActor> FireFieldClass;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Augment|DashFireField", meta = (ClampMin = "0.0"))
+	float FieldBaseDamage = 18.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Augment|DashFireField")
+	float FieldADScaling = 0.2f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Augment|DashFireField")
+	float FieldAPScaling = 0.45f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Augment|DashFireField", meta = (ClampMin = "50.0"))
+	float FallbackRadius = 240.0f;
+
+	virtual void OnSkillEvent_Implementation(FGameplayTag EventTag, FVector Location, AActor* Target) override;
+};
+
+/**
+ * 투사체 적중(Skill.Event.ProjectileHit) 지점에 광역 폭발 피해를 주는 증강 어빌리티 베이스.
+ * Content/Blueprint/Augment/GA_Aug_ProjectileBurst 의 C++ 부모 클래스.
+ */
+UCLASS(Blueprintable)
+class ROGUELIKETOPVIEW_API URLGA_Aug_ProjectileBurst : public URLAugmentAbility
+{
+	GENERATED_BODY()
+
+public:
+	URLGA_Aug_ProjectileBurst();
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Augment|ProjectileBurst", meta = (ClampMin = "50.0"))
+	float BurstRadius = 260.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Augment|ProjectileBurst", meta = (ClampMin = "0.0"))
+	float BurstBaseDamage = 25.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Augment|ProjectileBurst")
+	float BurstADScaling = 0.25f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Augment|ProjectileBurst")
+	float BurstAPScaling = 0.45f;
+
+	virtual void OnSkillEvent_Implementation(FGameplayTag EventTag, FVector Location, AActor* Target) override;
 };

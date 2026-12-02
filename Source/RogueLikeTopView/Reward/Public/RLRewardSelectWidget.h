@@ -38,6 +38,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Reward")
 	void CloseWidget();
 
+	/** 카드 테두리/강조 색 반환 (증강 카드면 전용 에메랄드 시안, 일반 카드면 희귀도 색) */
+	UFUNCTION(BlueprintPure, Category = "Reward")
+	static FLinearColor GetRewardBorderColor(const FRLRewardData& Reward) { return Reward.GetRarityColor(); }
+
+	/** 이 카드가 스킬 증강 카드인지 여부 (WBP_RewardSelect 테두리/배지 분기용) */
+	UFUNCTION(BlueprintPure, Category = "Reward")
+	static bool IsAugmentRewardCard(const FRLRewardData& Reward) { return Reward.IsAugmentReward(); }
+
 	UPROPERTY(BlueprintReadOnly, Category = "Reward")
 	TArray<FRLRewardData> RewardOptions;
 
