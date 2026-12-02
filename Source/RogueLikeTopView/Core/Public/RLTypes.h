@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 #include "RLTypes.generated.h"
 
 class UAnimMontage;
@@ -114,6 +115,11 @@ struct FRLDamageData
 	// 똑같이 균열 판정을 받습니다.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage")
 	bool bCanTriggerSoulCrack = false;
+
+	// ★ 피해 속성 태그 (Skill.Element.Fire / Ice / Lightning). 비워두면 무속성.
+	// 화상 틱·폭발·번개 연쇄 등 2차 피해는 재발동/무한 루프 방지를 위해 반드시 비워서 보냅니다.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage", meta = (Categories = "Skill.Element"))
+	FGameplayTag Element;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Damage")
 	AActor* DamageCauser = nullptr;

@@ -268,6 +268,10 @@ FRLDamageData URLGameplayAbility_Skill::BuildDamageData(ARLCharacter* InCaster, 
 
 	FinalDamage.DamageCauser = InCaster;
 	FinalDamage.bCanTriggerSoulCrack |= InSkill->bCanTriggerSoulCrack;
+	if (!FinalDamage.Element.IsValid())
+	{
+		FinalDamage.Element = InSkill->GetElementTag();
+	}
 
 	if (URLStatComponent* Stat = InCaster ? InCaster->GetStatComponent() : nullptr)
 	{
