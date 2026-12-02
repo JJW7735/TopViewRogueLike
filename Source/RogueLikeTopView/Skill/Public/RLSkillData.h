@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "GameplayTagContainer.h"
 #include "RLTypes.h"
 #include "RLSkillData.generated.h"
 
@@ -51,6 +52,32 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|Basic")
 	UTexture2D* SkillIcon;
+
+	// ==========================================
+	// 태그 (Tags)
+	// ==========================================
+	// ★ 스킬 수동 태그 (속성 Skill.Element.* 등). CastType 기반 동작 태그(Skill.Type.*)는
+	// GetEffectiveSkillTags()에서 자동 생성되어 합쳐집니다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|Tags")
+	FGameplayTagContainer SkillTags;
+
+	// ★ 수동 SkillTags + CastType 자동 태그(Skill.Type.*) + DamageData.Element를 합친 유효 태그 반환
+	UFUNCTION(BlueprintPure, Category = "Skill|Tags")
+	FGameplayTagContainer GetEffectiveSkillTags() const;
+
+	// ★ 슬롯 태그(Skill.Slot.*)까지 포함한 유효 태그 반환 (증강 대상 판정용)
+	UFUNCTION(BlueprintPure, Category = "Skill|Tags")
+	FGameplayTagContainer GetEffectiveSkillTagsWithSlot(ESkillSlot InSlot) const;
+
+	// ★ 이 스킬의 속성 태그 반환 (DamageData.Element 우선, 없으면 SkillTags의 Skill.Element.* 조회)
+	UFUNCTION(BlueprintPure, Category = "Skill|Tags")
+	FGameplayTag GetElementTag() const;
+
+	UFUNCTION(BlueprintPure, Category = "Skill|Tags")
+	static FGameplayTag GetCastTypeTag(ESkillCastType InCastType);
+
+	UFUNCTION(BlueprintPure, Category = "Skill|Tags")
+	static FGameplayTag GetSlotTag(ESkillSlot InSlot);
 
 	// ==========================================
 	// 메카닉 & 쿨타임 (Mechanics)

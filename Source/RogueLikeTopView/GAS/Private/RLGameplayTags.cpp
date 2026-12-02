@@ -39,4 +39,30 @@ namespace RLGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Skill_Release, "GameplayCue.Skill.Release", "스킬 발동 이펙트 (1회, 스킬 데이터의 ReleaseVFX)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Skill_Charge, "GameplayCue.Skill.Charge", "캐스팅/차지 중 이펙트 (지속, 스킬 데이터의 ChargeVFX)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Skill_Buff, "GameplayCue.Skill.Buff", "버프 지속 이펙트 (URLGE_SkillBuff가 살아 있는 동안)");
+
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Type_Instant, "Skill.Type.Instant", "즉발형 스킬 (CastType::Instant 자동 부여)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Type_Cast, "Skill.Type.Cast", "시전형 스킬 (CastType::Cast 자동 부여)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Type_Charge, "Skill.Type.Charge", "차지형 스킬 (CastType::Charge 자동 부여)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Type_Hold, "Skill.Type.Hold", "홀드형 스킬 (CastType::Hold 자동 부여)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Type_GroundTarget, "Skill.Type.GroundTarget", "장판 지정형 스킬 (CastType::GroundTarget 자동 부여)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Type_Projectile, "Skill.Type.Projectile", "투사체형 스킬 (CastType::Projectile 자동 부여)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Type_Dash, "Skill.Type.Dash", "돌진형 스킬 (CastType::Dash 자동 부여)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Type_Buff, "Skill.Type.Buff", "버프형 스킬 (CastType::Buff 자동 부여)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Type_ChargeDash, "Skill.Type.ChargeDash", "차지 돌진형 스킬 (CastType::ChargeDash 자동 부여)");
+
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Slot_LMB, "Skill.Slot.LMB", "기본 공격(LMB) 슬롯");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Slot_Q, "Skill.Slot.Q", "Q 스킬 슬롯");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Slot_W, "Skill.Slot.W", "W 스킬 슬롯");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Slot_E, "Skill.Slot.E", "E 스킬 슬롯");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Slot_R, "Skill.Slot.R", "R 스킬 슬롯");
+
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Element, "Skill.Element", "스킬/피해 속성 상위 태그");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Element_Fire, "Skill.Element.Fire", "화염 속성 (화상 스택/폭발)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Element_Ice, "Skill.Element.Ice", "냉기 속성 (둔화 스택/빙결)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Element_Lightning, "Skill.Element.Lightning", "번개 속성 (연쇄 피해)");
+
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Event_Cast, "Skill.Event.Cast", "스킬 이벤트: 시전 시작");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Event_Hit, "Skill.Event.Hit", "스킬 이벤트: 적중");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Event_DashEnd, "Skill.Event.DashEnd", "스킬 이벤트: 돌진 종료");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Event_ProjectileHit, "Skill.Event.ProjectileHit", "스킬 이벤트: 투사체 적중");
 }
