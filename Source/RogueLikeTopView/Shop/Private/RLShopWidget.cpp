@@ -343,7 +343,8 @@ void URLShopWidget::HandleRerollCostChanged(int32 NewRerollCost)
 {
 	if (Txt_Reroll)
 	{
-		Txt_Reroll->SetText(FText::Format(NSLOCTEXT("RLShop", "RerollFmt", "새로고침 ({0} G)"), FText::AsNumber(NewRerollCost)));
+		// "새로고침" 라벨과 코인 아이콘은 WBP(HB_Reroll)에 있고, 여기서는 비용 숫자만 채운다.
+		Txt_Reroll->SetText(FText::AsNumber(NewRerollCost));
 	}
 }
 
