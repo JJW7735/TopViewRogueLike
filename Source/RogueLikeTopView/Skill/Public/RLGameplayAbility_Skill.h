@@ -40,6 +40,9 @@ public:
 	// 공격력/주문력 계수 + 치명타가 반영된 데미지 데이터 (예전 URLSkillComponent::CalculateFinalDamage)
 	static FRLDamageData BuildDamageData(ARLCharacter* InCaster, const URLSkillData* InSkill);
 
+	// ★ 시전자 ASC에 스킬 이벤트(Skill.Event.*)를 송신합니다. OptionalObject = SourceSkill, TargetData = Location
+	static void SendSkillEvent(AActor* CasterActor, FGameplayTag EventTag, const URLSkillData* SourceSkill, const FVector& Location, AActor* Target = nullptr);
+
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;

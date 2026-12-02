@@ -13,6 +13,7 @@ class ARLCharacter;
 class ARLDecalIndicator;
 class UAbilitySystemComponent;
 class URLGameplayAbility_Skill;
+class URLAugmentData;
 
 // ========================================================
 // 델리게이트 선언 (UI 연동용)
@@ -20,6 +21,7 @@ class URLGameplayAbility_Skill;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnSkillCooldownChanged, ESkillSlot, Slot, float, RemainingTime, float, MaxCooldown);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FOnCastProgressChanged, ESkillSlot, Slot, float, CurrentTime, float, MaxDuration, float, ProgressRatio);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCastStateChanged, ESkillSlot, Slot, bool, bIsCasting);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnSkillAugmentApplied, ESkillSlot, Slot, URLAugmentData*, Augment, URLSkillData*, AugmentedSkillCopy);
 
 // ========================================================
 // 스킬 상태 Enum (State.* 게임플레이 태그에서 계산되는 읽기 전용 값)
@@ -82,6 +84,38 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Skill|Setup")
 	const TMap<ESkillSlot, URLSkillData*>& GetEquippedSkills() const { return EquippedSkills; }
 
+	// ========================================================
+	// ★ 스킬 증강 (Augment)
+	// ========================================================
+	/**
+	 * 슬롯의 원본 스킬 DA를 DuplicateObject로 복사한 뒤 증강 값을 덮어써 장착합니다.
+	 * (원본 DA 애셋은 절대 수정하지 않음. 슬롯당 증강 1개 제한, 이미 증강이 있으면 false 반환)
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Skill|Augment")
+	bool ApplyAugment(ESkillSlot Slot, URLAugmentData* Augment);
+
+	/** 슬롯에 붙은 증강을 제거하고 원본 스킬로 되돌립니다. */
+	UFUNCTION(BlueprintCallable, Category = "Skill|Augment")
+	void RemoveAugment(ESkillSlot Slot);
+
+	/** 이 슬롯에 해당 증강을 붙일 수 있는지 판정 (슬롯에 기존 증강 없음 + 태그/캐릭터 조건 통과) */
+	UFUNCTION(BlueprintPure, Category = "Skill|Augment")
+	bool CanApplyAugment(ESkillSlot Slot, const URLAugmentData* Augment) const;
+
+	UFUNCTION(BlueprintPure, Category = "Skill|Augment")
+	bool HasAugment(ESkillSlot Slot) const { return AppliedAugments.Contains(Slot); }
+
+	UFUNCTION(BlueprintPure, Category = "Skill|Augment")
+	URLAugmentData* GetAppliedAugment(ESkillSlot Slot) const { return AppliedAugments.FindRef(Slot); }
+
+	const TMap<ESkillSlot, TObjectPtr<URLAugmentData>>& GetAppliedAugments() const { return AppliedAugments; }
+
+	/** 세이브/재적용용 원본 스킬 DA 조회 (복사본이 아닌 원본 에셋) */
+	UFUNCTION(BlueprintPure, Category = "Skill|Augment")
+	URLSkillData* GetOriginalSkill(ESkillSlot Slot) const;
+
+	const TMap<ESkillSlot, TObjectPtr<URLSkillData>>& GetOriginalSkills() const { return OriginalSkills; }
+
 	UFUNCTION(BlueprintPure, Category = "Skill|State")
 	bool IsOnCooldown(ESkillSlot Slot) const;
 
@@ -115,6 +149,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Skill|UI")
 	FOnCastStateChanged OnCastStateChanged;
 
+	UPROPERTY(BlueprintAssignable, Category = "Skill|Augment")
+	FOnSkillAugmentApplied OnSkillAugmentApplied;
+
 	// ========================================================
 	// 스킬 GA가 쓰는 헬퍼
 	// ========================================================
@@ -132,6 +169,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skill|Data")
 	TMap<ESkillSlot, URLSkillData*> EquippedSkills;
 
+	// ★ 증강 적용 전 원본 스킬 DA (세이브 시 복사본이 아니라 이 원본 경로를 저장, GC 보호)
+	UPROPERTY()
+	TMap<ESkillSlot, TObjectPtr<URLSkillData>> OriginalSkills;
+
+	// ★ 슬롯별 적용된 증강 DA (슬롯당 1개)
+	UPROPERTY()
+	TMap<ESkillSlot, TObjectPtr<URLAugmentData>> AppliedAugments;
+
 	// 마지막으로 발동한 슬롯 (애님 노티파이 / 장판 확정 / 시전 취소 대상)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skill|State")
 	ESkillSlot CurrentActiveSlot = ESkillSlot::Slot_Q;
@@ -140,10 +185,15 @@ protected:
 	ARLDecalIndicator* DecalIndicator;
 
 private:
+	void EquipSkillInternal(ESkillSlot Slot, URLSkillData* NewSkill, bool bIsAugmentedCopy);
+	void ClearAugmentAbility(ESkillSlot Slot);
 	UAbilitySystemComponent* GetASC() const;
 	URLGameplayAbility_Skill* GetSkillAbility(ESkillSlot Slot) const;
 	bool HasStateTag(const FGameplayTag& Tag) const;
 
 	// 슬롯별로 GiveAbility한 스킬 GA 핸들
 	TMap<ESkillSlot, FGameplayAbilitySpecHandle> SkillSpecHandles;
+
+	// 슬롯별로 GiveAbility한 증강 추가 효과 GA 핸들
+	TMap<ESkillSlot, FGameplayAbilitySpecHandle> AugmentAbilityHandles;
 };

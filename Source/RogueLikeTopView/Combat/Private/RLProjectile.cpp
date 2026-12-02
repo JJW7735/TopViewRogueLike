@@ -6,6 +6,8 @@
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "RLCharacter.h"
 #include "RLCombatFeedbackSubsystem.h"
+#include "RLGameplayAbility_Skill.h"
+#include "RLGameplayTags.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "DrawDebugHelpers.h"
 
@@ -89,6 +91,13 @@ void ARLProjectile::OnHit(UPrimitiveComponent* OverlappedComp, AActor* OtherActo
 	}
 
 	HitCharacter->ReceiveCustomDamage(FinalDamageData, SweepResult);
+
+	// ★ 스킬 이벤트: 투사체 적중 (투사체는 GA가 아닌 액터라 여기서 직접 시전자에게 이벤트 송신)
+	if (SourceSkill && GetInstigator())
+	{
+		const FVector HitLoc = !SweepResult.ImpactPoint.IsZero() ? FVector(SweepResult.ImpactPoint) : HitCharacter->GetActorLocation();
+		URLGameplayAbility_Skill::SendSkillEvent(GetInstigator(), RLGameplayTags::Skill_Event_ProjectileHit, SourceSkill, HitLoc, HitCharacter);
+	}
 
 	CurrentHitCount++;
 	if (CurrentHitCount >= MaxPierceCount)

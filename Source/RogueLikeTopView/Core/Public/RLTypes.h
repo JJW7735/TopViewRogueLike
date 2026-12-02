@@ -9,6 +9,7 @@ class UMaterialInterface;
 class ARLThrownAxe;
 class UNiagaraSystem;
 class UStaticMesh;
+class URLSkillData;
 
 // ★ 마우스 커서 → 바닥 지점 판정 전용 트레이스 채널 (DefaultEngine.ini의 Name="Ground", GameTraceChannel3).
 // 기본 반응 Block(기존 Visibility처럼 모든 메시가 막음), Pawn/CharacterMesh 프로필은 Ignore.
@@ -123,6 +124,11 @@ struct FRLDamageData
 
 	UPROPERTY(BlueprintReadOnly, Category = "Damage")
 	AActor* DamageCauser = nullptr;
+
+	// ★ 이 피해를 유발한 스킬 DA (보통 증강 복사본). ReceiveCustomDamage에서 Skill.Event.Hit 송신에 사용.
+	// 2차 피해(화상 틱/폭발/연쇄/증강 추가 효과)는 비워두어 재발동 무한 루프를 방지합니다.
+	UPROPERTY(Transient)
+	TObjectPtr<const URLSkillData> SourceSkill = nullptr;
 };
 
 // ★ 몬스터 개별 공격 패턴 데이터 구조체

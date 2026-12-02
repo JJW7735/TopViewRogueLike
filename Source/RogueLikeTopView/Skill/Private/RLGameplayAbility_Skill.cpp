@@ -8,6 +8,7 @@
 #include "RLAbilityTask_Tick.h"
 #include "RLCombatFeedbackSubsystem.h"
 #include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Animation/AnimInstance.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -64,6 +65,9 @@ void URLGameplayAbility_Skill::ActivateAbility(const FGameplayAbilitySpecHandle 
 	{
 		UGameplayStatics::PlaySoundAtLocation(Caster, Skill->CastSound, Caster->GetActorLocation());
 	}
+
+	// ★ 스킬 이벤트: 시전 시작 (증강 GA 수신용)
+	SendSkillEvent(Caster, RLGameplayTags::Skill_Event_Cast, Skill, Caster->GetActorLocation());
 
 	ActivateSkill();
 }
@@ -267,6 +271,7 @@ FRLDamageData URLGameplayAbility_Skill::BuildDamageData(ARLCharacter* InCaster, 
 	}
 
 	FinalDamage.DamageCauser = InCaster;
+	FinalDamage.SourceSkill = InSkill;
 	FinalDamage.bCanTriggerSoulCrack |= InSkill->bCanTriggerSoulCrack;
 	if (!FinalDamage.Element.IsValid())
 	{
@@ -306,6 +311,33 @@ FRLDamageData URLGameplayAbility_Skill::BuildDamageData(ARLCharacter* InCaster, 
 	}
 
 	return FinalDamage;
+}
+
+void URLGameplayAbility_Skill::SendSkillEvent(AActor* CasterActor, FGameplayTag EventTag, const URLSkillData* SourceSkill, const FVector& Location, AActor* Target)
+{
+	if (!CasterActor || !EventTag.IsValid() || !SourceSkill)
+	{
+		return;
+	}
+
+	UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CasterActor);
+	if (!ASC)
+	{
+		return;
+	}
+
+	FGameplayEventData Payload;
+	Payload.EventTag = EventTag;
+	Payload.Instigator = CasterActor;
+	Payload.Target = Target;
+	Payload.OptionalObject = SourceSkill;
+
+	FHitResult LocationHit;
+	LocationHit.Location = Location;
+	LocationHit.ImpactPoint = Location;
+	Payload.TargetData.Add(new FGameplayAbilityTargetData_SingleTargetHit(LocationHit));
+
+	ASC->HandleGameplayEvent(EventTag, &Payload);
 }
 
 FGameplayCueParameters URLGameplayAbility_Skill::MakeSkillCueParams(const FVector& Location) const

@@ -5,6 +5,8 @@
 #include "RLDecalIndicator.h"
 #include "RLGameplayAbility_Skill.h"
 #include "RLSkillAbilities.h"
+#include "RLAugmentData.h"
+#include "RLAugmentAbility.h"
 #include "RLGameplayTags.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -69,6 +71,27 @@ void URLSkillComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 // ========================================================
 void URLSkillComponent::EquipSkill(ESkillSlot Slot, URLSkillData* NewSkill)
 {
+	EquipSkillInternal(Slot, NewSkill, false);
+}
+
+void URLSkillComponent::EquipSkillInternal(ESkillSlot Slot, URLSkillData* NewSkill, bool bIsAugmentedCopy)
+{
+	if (!bIsAugmentedCopy)
+	{
+		// 원본 스킬을 새로 장착하면 이 슬롯의 기존 증강은 해제
+		ClearAugmentAbility(Slot);
+		AppliedAugments.Remove(Slot);
+
+		if (NewSkill)
+		{
+			OriginalSkills.Add(Slot, NewSkill);
+		}
+		else
+		{
+			OriginalSkills.Remove(Slot);
+		}
+	}
+
 	EquippedSkills.Add(Slot, NewSkill);
 
 	UAbilitySystemComponent* ASC = GetASC();
@@ -77,7 +100,7 @@ void URLSkillComponent::EquipSkill(ESkillSlot Slot, URLSkillData* NewSkill)
 		return;
 	}
 
-	// 같은 슬롯의 기존 스킬 GA 회수 (스킬 교체 / 세이브 복원)
+	// 같은 슬롯의 기존 스킬 GA 회수 (스킬 교체 / 세이브 복원 / 증강 복사본 장착)
 	if (const FGameplayAbilitySpecHandle* OldHandle = SkillSpecHandles.Find(Slot))
 	{
 		ASC->ClearAbility(*OldHandle);
@@ -94,6 +117,148 @@ void URLSkillComponent::EquipSkill(ESkillSlot Slot, URLSkillData* NewSkill)
 		// InputID = 슬롯, SourceObject = 스킬 데이터 (GA가 활성화 시 꺼내 씀)
 		FGameplayAbilitySpec Spec(AbilityClass, 1, static_cast<int32>(Slot), NewSkill);
 		SkillSpecHandles.Add(Slot, ASC->GiveAbility(Spec));
+	}
+}
+
+void URLSkillComponent::ClearAugmentAbility(ESkillSlot Slot)
+{
+	if (const FGameplayAbilitySpecHandle* OldAugHandle = AugmentAbilityHandles.Find(Slot))
+	{
+		if (UAbilitySystemComponent* ASC = GetASC())
+		{
+			ASC->ClearAbility(*OldAugHandle);
+		}
+		AugmentAbilityHandles.Remove(Slot);
+	}
+}
+
+URLSkillData* URLSkillComponent::GetOriginalSkill(ESkillSlot Slot) const
+{
+	if (const TObjectPtr<URLSkillData>* Orig = OriginalSkills.Find(Slot))
+	{
+		return Orig->Get();
+	}
+	return EquippedSkills.FindRef(Slot);
+}
+
+bool URLSkillComponent::CanApplyAugment(ESkillSlot Slot, const URLAugmentData* Augment) const
+{
+	if (!Augment || HasAugment(Slot))
+	{
+		return false;
+	}
+
+	const URLSkillData* BaseSkill = GetOriginalSkill(Slot);
+	if (!BaseSkill)
+	{
+		return false;
+	}
+
+	return Augment->CanApplyToSkill(OwnerCharacter, Slot, BaseSkill);
+}
+
+bool URLSkillComponent::ApplyAugment(ESkillSlot Slot, URLAugmentData* Augment)
+{
+	if (!Augment || HasAugment(Slot))
+	{
+		return false;
+	}
+
+	URLSkillData* BaseSkill = GetOriginalSkill(Slot);
+	if (!BaseSkill)
+	{
+		return false;
+	}
+
+	// 원본 스킬이 아직 기록되지 않았으면 먼저 캐싱
+	if (!OriginalSkills.Contains(Slot))
+	{
+		OriginalSkills.Add(Slot, BaseSkill);
+	}
+
+	// ★ 1. 원본 스킬 DA를 DuplicateObject로 복사 (원본 에셋은 절대 수정하지 않음, Outer=this + EquippedSkills UPROPERTY로 GC 방지)
+	URLSkillData* AugmentedCopy = DuplicateObject<URLSkillData>(BaseSkill, this);
+	if (!AugmentedCopy)
+	{
+		return false;
+	}
+
+	// ★ 2. 복사본에 증강 값 덮어쓰기
+	if (Augment->bOverrideCastType)
+	{
+		AugmentedCopy->CastType = Augment->CastTypeOverride;
+	}
+
+	AugmentedCopy->Cooldown = FMath::Max(0.0f, AugmentedCopy->Cooldown * Augment->CooldownMultiplier);
+	AugmentedCopy->DamageData.BaseDamage = FMath::Max(0.0f, AugmentedCopy->DamageData.BaseDamage * Augment->DamageMultiplier);
+	AugmentedCopy->ADScaling = FMath::Max(0.0f, AugmentedCopy->ADScaling + Augment->ADScalingDelta);
+	AugmentedCopy->APScaling = FMath::Max(0.0f, AugmentedCopy->APScaling + Augment->APScalingDelta);
+
+	if (Augment->ElementOverride.IsValid())
+	{
+		// 기존 속성 태그(Skill.Element.*)가 있다면 제거한 뒤 새 속성 태그로 교체
+		const FGameplayTag ElementRoot = RLGameplayTags::Skill_Element;
+		TArray<FGameplayTag> OldElementTags;
+		for (const FGameplayTag& Tag : AugmentedCopy->SkillTags)
+		{
+			if (Tag.MatchesTag(ElementRoot))
+			{
+				OldElementTags.Add(Tag);
+			}
+		}
+		for (const FGameplayTag& OldTag : OldElementTags)
+		{
+			AugmentedCopy->SkillTags.RemoveTag(OldTag);
+		}
+
+		AugmentedCopy->DamageData.Element = Augment->ElementOverride;
+		AugmentedCopy->SkillTags.AddTag(Augment->ElementOverride);
+	}
+
+	if (Augment->bOverrideMinChargeTime)
+	{
+		AugmentedCopy->MinChargeTime = Augment->MinChargeTimeOverride;
+	}
+
+	if (Augment->bOverrideCastDuration)
+	{
+		AugmentedCopy->CastDuration = Augment->CastDurationOverride;
+	}
+
+	if (Augment->AddedSkillTags.Num() > 0)
+	{
+		AugmentedCopy->SkillTags.AppendTags(Augment->AddedSkillTags);
+	}
+
+	// ★ 3. 복사본 장착 (기존 스킬 GA가 그대로 새 수치를 읽음)
+	EquipSkillInternal(Slot, AugmentedCopy, true);
+	AppliedAugments.Add(Slot, Augment);
+
+	// ★ 4. 추가 효과 어빌리티가 있으면 ASC에 부여하고 즉시 활성화 (자기 슬롯 스킬 이벤트만 수신)
+	ClearAugmentAbility(Slot);
+	if (Augment->EffectAbility)
+	{
+		if (UAbilitySystemComponent* ASC = GetASC())
+		{
+			FGameplayAbilitySpec AugSpec(Augment->EffectAbility, 1, static_cast<int32>(Slot), AugmentedCopy);
+			const FGameplayAbilitySpecHandle AugHandle = ASC->GiveAbility(AugSpec);
+			AugmentAbilityHandles.Add(Slot, AugHandle);
+			ASC->TryActivateAbility(AugHandle);
+		}
+	}
+
+	OnSkillAugmentApplied.Broadcast(Slot, Augment, AugmentedCopy);
+	return true;
+}
+
+void URLSkillComponent::RemoveAugment(ESkillSlot Slot)
+{
+	ClearAugmentAbility(Slot);
+	AppliedAugments.Remove(Slot);
+
+	if (URLSkillData* OrigSkill = GetOriginalSkill(Slot))
+	{
+		EquipSkillInternal(Slot, OrigSkill, false);
 	}
 }
 

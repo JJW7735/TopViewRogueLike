@@ -136,6 +136,8 @@ void URLGA_Skill_Dash::TickSkill(float DeltaTime)
 
 	if (DashElapsed >= DashDuration)
 	{
+		// ★ 스킬 이벤트: 돌진 종료 (증강 GA 수신용, 예: 돌진 끝 위치 화염 장판)
+		SendSkillEvent(Caster, RLGameplayTags::Skill_Event_DashEnd, Skill, CurrentLocation);
 		FinishSkill();
 	}
 }

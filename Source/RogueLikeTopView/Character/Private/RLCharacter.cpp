@@ -10,6 +10,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "RLSkillComponent.h"
+#include "RLGameplayAbility_Skill.h"
 #include "RLStatComponent.h"
 #include "RLSkillData.h"
 #include "DrawDebugHelpers.h"
@@ -384,6 +385,13 @@ void ARLCharacter::ReceiveCustomDamage(const FRLDamageData& DamageData, const FH
     if (ElementStatusComp && DamageData.Element.IsValid() && FinalDamageAmount > 0.0f)
     {
         ElementStatusComp->ProcessElementalDamage(DamageData, FinalDamageAmount);
+    }
+
+    // ★ 스킬 이벤트: 적중 (시전자 ASC로 송신, 증강 GA가 OptionalObject로 자기 슬롯 스킬인지 판별)
+    if (FinalDamageAmount > 0.0f && DamageData.SourceSkill && DamageData.DamageCauser)
+    {
+        const FVector HitLoc = !HitInfo.ImpactPoint.IsZero() ? FVector(HitInfo.ImpactPoint) : GetActorLocation();
+        URLGameplayAbility_Skill::SendSkillEvent(DamageData.DamageCauser, RLGameplayTags::Skill_Event_Hit, DamageData.SourceSkill, HitLoc, this);
     }
 }
 
