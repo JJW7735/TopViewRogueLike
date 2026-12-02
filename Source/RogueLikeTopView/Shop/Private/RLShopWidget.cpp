@@ -272,37 +272,45 @@ void URLShopWidget::UpdateSlotUIElements(int32 SlotIndex, const FRLShopItem& Ite
 		}
 	}
 
+	// 주의: 런타임 위젯의 GetArchetype()은 WBP 디자이너 위젯이 아니라 UBorder 클래스 기본값(흰색 Image 브러시, 테두리 없음)이다.
+	// (에디터/PIE에서는 WidgetTree를 복제해 만들기 때문) 그래서 디자이너 값에 기대지 않고, 필요한 브러시 값을 매번 전부 직접 지정한다.
 	if (BorderCard)
 	{
-		// WBP에 지정된 기본 브러시(stone-800 배경 + bronze 테두리)에서 시작.
-		// RoundedBox의 테두리(Outline)는 BrushColor 틴트를 받지 않으므로, 희귀도 색은 테두리 색에 직접 넣는다.
-		const UBorder* DefaultCard = Cast<UBorder>(BorderCard->GetArchetype());
-		FSlateBrush CardBrush = DefaultCard ? DefaultCard->Background : BorderCard->Background;
+		static const FLinearColor Stone800(0.01764f, 0.01370f, 0.01096f, 1.0f); // #241f1b
+		static const FLinearColor Stone950(0.00605f, 0.00478f, 0.00368f, 1.0f); // #120f0c
 
-		if (Item.bIsSoldOut)
-		{
-			BorderCard->SetBrush(CardBrush);
-			BorderCard->SetBrushColor(FLinearColor(0.1f, 0.1f, 0.1f, 0.7f));
-		}
-		else
-		{
-			CardBrush.OutlineSettings.Color = FSlateColor(Item.GetRarityColor());
-			BorderCard->SetBrush(CardBrush);
-			BorderCard->SetBrushColor(FLinearColor::White);
-		}
+		FSlateBrush CardBrush = BorderCard->Background; // 모서리 반경 등 나머지 디자이너 값은 유지
+		CardBrush.DrawAs = ESlateBrushDrawType::RoundedBox;
+		CardBrush.SetResourceObject(nullptr);
+		CardBrush.TintColor = FSlateColor(Item.bIsSoldOut ? Stone950 : Stone800);
+		CardBrush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+		CardBrush.OutlineSettings.Width = 2.0f;
+		CardBrush.OutlineSettings.Color = FSlateColor(Item.GetRarityColor());
+		CardBrush.OutlineSettings.bUseBrushTransparency = false;
+
+		BorderCard->SetBrush(CardBrush);
+		BorderCard->SetBrushColor(FLinearColor::White);
+		BorderCard->SetRenderOpacity(Item.bIsSoldOut ? 0.5f : 1.0f); // 품절: 카드 전체(글자/아이콘 포함) 흐리게
 	}
 
 	// 아이콘 표시: DataAsset의 Icon을 로드해 Border_Icon 브러시로 설정
 	if (BorderIcon)
 	{
-		// WBP에 지정된 기본 브러시(반투명 플레이스홀더 박스)를 기준으로 시작 → 새로고침 시 이전 아이콘이 남지 않음
-		const UBorder* DefaultBorder = Cast<UBorder>(BorderIcon->GetArchetype());
-		FSlateBrush IconBrush = DefaultBorder ? DefaultBorder->Background : BorderIcon->Background;
+		static const FLinearColor IconPlaceholder(0.25415f, 0.14413f, 0.04817f, 0.25f); // bronze-500 25% (WBP 플레이스홀더와 동일)
+
+		FSlateBrush IconBrush = BorderIcon->Background;
 
 		if (UTexture2D* IconTex = Item.Icon.LoadSynchronous())
 		{
+			IconBrush.DrawAs = ESlateBrushDrawType::Image; // 지금까지 보이던 아이콘 모양 그대로
 			IconBrush.SetResourceObject(IconTex);
-			IconBrush.TintColor = FSlateColor(FLinearColor::White); // 기본 틴트(알파 0.35) 때문에 아이콘이 흐려지는 것 방지
+			IconBrush.TintColor = FSlateColor(FLinearColor::White); // 아이콘이 흐려지지 않게
+		}
+		else
+		{
+			IconBrush.DrawAs = ESlateBrushDrawType::RoundedBox; // 아이콘 없음: 반투명 플레이스홀더 박스
+			IconBrush.SetResourceObject(nullptr); // 새로고침 시 이전 아이콘이 남지 않게
+			IconBrush.TintColor = FSlateColor(IconPlaceholder);
 		}
 
 		BorderIcon->SetBrush(IconBrush);
