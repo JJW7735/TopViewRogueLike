@@ -1,5 +1,102 @@
 # JJW
-> 최종 갱신: 2026-11-01
+> 최종 갱신: 2026-12-02
+
+## 스킬 증강 + 속성 시스템 제작 가이드 (팀원 제작용, 2026-12-02 설계 확정 / 미구현)
+> 판마다 빌드가 달라지게 하려는 시스템. 지금 보상(카드·유물·축복·메타)은 전부 고정 스탯이라 매 판 감각이 같음 → **스킬 자체를 바꾸는 증강**과 **화염/냉기/번개 속성**을 추가.
+> 아래는 2026-11-30 회의에서 확정한 결정 + 실제 코드에서 확인한 연결 지점. 줄 번호는 2026-12-02 main(25075ff7) 기준이라 조금 밀려 있을 수 있음.
+
+### 1. 확정된 규칙
+| 항목 | 결정 |
+|---|---|
+| 획득 시점 | **런 시작 시 1개** + **보스/중간보스 상자마다 1개** (지금 맵 기준 1-B 보스, 2-3 중간보스 → 한 판 3개). 보스가 늘면 개수도 늘어남 |
+| 슬롯 | **슬롯(LMB/Q/W/E/R)당 증강 1개**, 중첩 없음. 증강 붙은 슬롯은 다음 선택지에서 빠짐 |
+| 증강 대상 판정 | **태그 기반**. 증강 하나가 태그만 맞으면 모든 캐릭터 스킬에 붙음 (예: 돌진 태그 → 블레이드/디스트로이어 돌진 둘 다) |
+| 태그 역할 | 스킬 태그(돌진·차징 등)는 **"붙일 수 있나" 판정에만** 씀. 뽑기 가중치와 무관 (돌진 태그 있다고 돌진 증강이 더 잘 나오는 거 아님) |
+| 뽑기 가중치 | 증강 DA의 `SelectionWeight`만 사용 |
+| 속성 | 화염 / 냉기 / 번개 3종 |
+| 선택 UI | 기존 보상 3지선다 UI(`WBP_RewardSelect`) 재사용, 증강 카드는 테두리 색만 구분 |
+| 붙일 증강이 없을 때 | 보스 상자는 일반 보상 카드로 대체 |
+| 이번에 안 하는 것 | 증강 중첩/상위 증강, 증강 버리기·영혼 환급(보스 늘면 추가 예정), 테마 태그(AD/AP/속성) 가중치, 리롤/스킵, 저주 보상 |
+
+### 2. 구조 (방식)
+```
+URLAugmentData (새 DataAsset)            ← 증강 하나 = DA 하나 (+필요하면 BP 하나)
+ ├─ 조건: RequiredSkillTags / BlockedSkillTags / AllowedCharacters
+ ├─ 값 덮어쓰기: CastType, Cooldown×, Damage×, AD/AP 계수 ±, 속성, MinChargeTime ...
+ └─ 추가 효과: EffectAbility (URLAugmentAbility 파생 BP, 선택)
+
+URLSkillComponent::ApplyAugment(Slot, Augment)
+ 1. 슬롯의 "원본" 스킬 DA를 DuplicateObject로 복사
+ 2. 복사본에 증강 값 덮어쓰기 → EquipSkill(Slot, 복사본)  ← 기존 GA가 그대로 읽음
+ 3. EffectAbility 있으면 GA 부여 (대상 슬롯 전달)
+ * 원본 DA는 절대 수정하지 않음 (에셋이 바뀌어 버림)
+```
+- **증강 두 종류**
+  - **값 변경형** (C++/BP 작업 없이 DA만): 차징 없이 즉시 발사, AD→AP 계수 전환, 쿨타임 감소, 속성 부여
+  - **추가 효과형** (BP 하나 추가): 돌진 끝 위치에 장판, 투사체 적중 시 폭발 → 스킬 이벤트를 받아서 효과 실행
+- **스킬 이벤트** (GameplayEvent, 시전자에게 보냄. `OptionalObject` = 스킬 DA 복사본)
+  - `Skill.Event.Cast` 시전 시작 / `Skill.Event.Hit` 적중 / `Skill.Event.DashEnd` 돌진 끝 / `Skill.Event.ProjectileHit` 투사체 적중
+  - `URLAugmentAbility` BP는 `OnSkillEvent(Tag, Location, Target)`만 구현. 자기 슬롯 스킬의 이벤트에만 반응
+- **스킬 태그**
+  - 동작 태그 `Skill.Type.*`는 `CastType`에서 **자동 생성** (`GetEffectiveSkillTags()`) → DA마다 손으로 안 달아도 됨
+  - 사람이 다는 건 속성 태그 `Skill.Element.Fire/Ice/Lightning` 정도. 슬롯 태그 `Skill.Slot.*`로 "평타 제외" 같은 조건 가능
+- **속성**: `FRLDamageData`에 `Element` 태그 추가 → `ARLCharacter::ReceiveCustomDamage`(모든 피해가 지나는 곳)에서 피격자의 속성 컴포넌트(`URLElementStatusComponent`)가 처리
+  | 속성 | 효과 (시작값, PIE에서 튜닝) |
+  |---|---|
+  | 화염 | 화상 스택(지속 피해, 갱신). 5스택 → 주변 폭발 후 스택 0 |
+  | 냉기 | 둔화 스택(이속 −10%/스택, `ApplyRemovableStatBonuses`). 5스택 → 빙결 1.5초. **보스는 빙결 면역(둔화만)** |
+  | 번개 | 근처 적 2명에게 50% 연쇄 피해. **연쇄 피해는 Element를 비워서 재연쇄 없음** |
+  - 폭발/틱/연쇄 피해는 모두 Element 비운 피해로 보내야 무한 루프 안 남
+- **선택지 뽑기** `URLRewardSubsystem::RollAugments(Character, 3)`: (증강 없는 슬롯 × 조건 통과 증강) 중 이번 판에 안 고른 것, 서로 다른 3개
+  - `FRLRewardData`에 `Augment`, `AugmentSlot` 필드 추가 → `ApplyReward`에서 증강이면 `ApplyAugment` 호출 → 획득 목록(인벤토리 버프 탭)/세이브에 자동으로 남음
+- **세이브**: 장착 스킬은 **복사본이 아니라 원본 DA 경로**로 저장 + `{슬롯, 증강 경로}` 목록 저장 → 이어하기 때 원본 장착 후 증강 재적용 (두 번 적용 금지)
+
+### 3. 만드는 순서 (단계마다 커밋)
+| # | 작업 | 확인 |
+|---|---|---|
+| 1 | 네이티브 태그(`Skill.Type/Slot/Element/Event.*`) + `URLSkillData::SkillTags`/`GetEffectiveSkillTags()` + `FRLDamageData::Element` | 빌드 |
+| 2 | 속성 컴포넌트 + `ReceiveCustomDamage` 연결 + 피격 이펙트 색을 Element 태그로 판정 | PIE: 5스택 폭발/빙결/연쇄 2명, 보스 빙결 안 됨 |
+| 3 | `URLAugmentData`, `URLAugmentAbility`, `ApplyAugment`, 스킬 이벤트 송신 | PIE: 증강 스킬의 쿨타임 UI·아이콘·콤보 정상, 원본 DA 안 바뀜 |
+| 4 | `RollAugments` + 보상 카드 연결 + 보스 상자 `bGrantsAugments` + 새 런 시작 시 선택창 | PIE: 1-1 새 런 선택창, 1-B 상자 증강, 이어하기 땐 선택창 안 뜸 |
+| 5 | 세이브/복원 | PIE: 증강 후 저장 → 재시작 이어하기 / 포탈 이동 후 유지, 쿨타임 배율 한 번만 |
+| 6 | 첫 증강 10종 + 효과 BP 2개 + 카드 테두리 | PIE 체감·밸런스 |
+- 매 단계: 에디터 끄고 Rebuild → PIE 확인. **헤더 고치면 라이브 코딩 금지** (위 몬스터 가이드 7번과 같은 이유)
+
+### 4. 첫 증강 10종 (검증용)
+| DA | 조건 | 내용 |
+|---|---|---|
+| `DA_Aug_Element_Fire` / `_Ice` / `_Lightning` | 평타 제외(`Blocked: Skill.Slot.LMB`) | 스킬에 속성 부여 |
+| `DA_Aug_InstantCharge` | `Skill.Type.Charge` | 차징 없이 즉시 발사 (MinChargeTime 0) |
+| `DA_Aug_DashFireField` + `GA_Aug_DashFireField` | `Skill.Type.Dash` (ChargeDash는 별도 DA) | 돌진 끝 위치에 화염 장판 (`ARLGroundAreaEffect` 재사용) |
+| `DA_Aug_ProjectileBurst` + `GA_Aug_ProjectileBurst` | `Skill.Type.Projectile` | 투사체 적중 지점 폭발 |
+| `DA_Aug_ToAP` / `DA_Aug_ToAD` | 없음 | AD 계수 −0.4 → AP 계수 +0.6 (반대도) — 크로스 빌드 입구 |
+| `DA_Aug_QuickCooldown` | 없음 | 쿨타임 ×0.7, 피해 ×0.85 |
+- 경로: DA `Content/DataAsset/Augment/`, BP `Content/Blueprint/Augment/`
+
+### 5. 참고할 기존 코드 (연결 지점)
+| 무엇 | 위치 |
+|---|---|
+| 스킬 DA (계수 `ADScaling`/`APScaling` 이미 둘 다 있음) | `Skill/Public/RLSkillData.h` |
+| 스킬 장착/GA 부여 | `URLSkillComponent::EquipSkill` (`Skill/Private/RLSkillComponent.cpp:70`) — 캐릭터 BP는 `EquippedSkills` 맵 디폴트로 스킬 지정 |
+| 스킬 GA 공통 부모 (이벤트 보낼 곳) | `URLGameplayAbility_Skill` (`Skill/Private/RLGameplayAbility_Skill.cpp`), 돌진 노티파이 `HandleAnimDashNotify`(:250), 피해 계산(:274) |
+| 투사체 적중 | `ARLProjectile::OnHit` (`Combat/Private/RLProjectile.cpp`) — 투사체는 GA가 아니라 액터라 **여기서 시전자에게 이벤트를 보내야 함** |
+| 모든 피해 수신 | `ARLCharacter::ReceiveCustomDamage` (`Character/Private/RLCharacter.cpp:274`) |
+| 속성 이펙트 색 (지금은 애셋 이름에 "fire" 있는지로 추측) | `URLCombatFeedbackSubsystem::ResolveHitVFXAndColor` (`Combat/Private/RLCombatFeedbackSubsystem.cpp:282`) |
+| 보상 뽑기/적용/획득 기록 | `URLRewardSubsystem::RollRewards`(:56) / `ApplyReward` / `RecordAcquiredReward` |
+| 보상 상자 카드 추첨 | `ARLRewardChest` (`Reward/Private/RLRewardChest.cpp:177`) |
+| 보스 상자 스폰 | `RLEnemyCharacter.cpp:316` (보스 판정 `IsBossEnemy()`) |
+| 새 런 시작 / 이어하기 분기 | `ARLCharacter::BeginPlay` (`RLCharacter.cpp` ~236-270, `bPendingRunApply`) |
+| 런 세이브 구조 / 저장·복원 | `FRLRunSaveData` (`Save/Public/RLSaveGame.h`), `FillRunData`·`ApplyPlayerData` (`Save/Private/RLSaveSubsystem.cpp` ~1010, ~1150) |
+| 상자 저장(이어하기 복원) | `FRLUnopenedChestSaveData` — 증강 상자 여부(`bGrantsAugments`)도 같이 저장해야 함 |
+
+### 6. 주의점
+- **원본 스킬 DA를 직접 수정하지 말 것.** 런타임에 바꾸면 에디터 에셋까지 바뀐 채로 남을 수 있음 → 항상 `DuplicateObject` 복사본
+- 복사본은 UPROPERTY로 들고 있어야 GC 안 됨 (위 GAS 주의점의 런타임 `NewObject` 아이템 문제와 같음)
+- 증강 GA는 같은 시전자의 **모든 스킬 이벤트**를 받으므로 `OptionalObject`가 자기 슬롯 스킬인지 꼭 확인
+- 속성 2차 피해(화상 틱, 폭발, 연쇄)는 Element 비워서 보내기 (재발동/무한 루프 방지)
+- 냉기 빙결은 기존 스턴 경로 재사용, 보스는 제외 (패턴/몽타주 꼬임 방지)
+- **미확인**: 디스트로이어·소서리스 스킬 DA의 CastType 구성 → 캐릭터별로 붙을 수 있는 증강이 6개 이상인지 6단계 전에 확인. 부족하면 선택지가 3장보다 적게 뜸
+- 크로스 빌드 체감: 지금 AD 캐릭터 스킬은 `APScaling = 0`일 가능성이 높음(미확인) → AP 카드가 효과 없음. `DA_Aug_ToAP`가 이걸 여는 역할
 
 ## 몬스터 제작 가이드 (일반 몬스터 추가 작업용 — 팀원/AI 참고)
 > 2026-11-01 기준 실제 에셋/코드에서 확인한 값. 보스 작업(JJW)과 겹치지 않게 **일반 몬스터는 아래 구조만 따르면 C++ 수정 없이** 추가 가능.
@@ -179,13 +276,6 @@ ARLCharacter
 - 에디터 내장 "터미널" 패널(Experimental) 조사 — 한글 미지원(폰트 글리프 없음) 확인, 외부 터미널 사용으로 결론
 - `CLAUDE.md` 엔진 버전 5.8로 수정
 - `progress/` 폴더 + `/team-status` 커맨드로 팀 진행상황 온디맨드 공유 체계 구축
-
-## 진행 중 (다음에 이어서 — 2026-09-23)
-- **증상**: 보스가 스폰/추격까지는 정상인데, 플레이어가 공격 사거리에 들어오면 `SelectPattern`이 패턴 번호를 계속 재시도(`3 2 1 0`)만 하고 공격 없이 등장모션이 다시 재생됨
-- **확인된 진짜 원인**: `AM_Boss_Swing` 몽타주가 재생 시작 후 약 1초 만에 `Montage.Stop`으로 강제 종료됨 (`Notify_Hit`가 걸린 스윙 후반부 타이밍에 도달하기 전에 끊김). BT의 `OnCompleted`가 노티파이 발동 여부와 무관하게 바로 `FinishExecute(true)`로 연결돼있어서, BT 입장에서는 "정상 완료"로 착각하고 다음(Wait)으로 넘어감 — 그래서 겉보기엔 정상 흐름처럼 보였던 것
-- **유력 용의자**: BT observer 데코레이터(`BTDecorator_Blackboard_0/1/2`)가 `IsInAttackRange`/`bIsEnraged` 등 블랙보드 값을 감시하다가, 재평가 시점에 실행 중인 Attack 시퀀스를 abort시키는 구조로 추정
-- **다음에 확인할 것**: 공격 애니메이션 재생 "중"에 라이브 BT 디버거에서 Sequence/Attack 노드가 빨갛게 abort되는 순간이 있는지 직접 확인 (abort 확인되면 해당 데코레이터의 Observer Aborts 설정/조건을 고칠 것)
-- **추가 발견**: `BP_Boss`에 `AttackCollision_L`/`AttackCollision_R`(BoxComponent) + `AlreadyHitActors` + `AttackDamage` 기반의 완전히 별도인 무기 콜리전 데미지 시스템이 이미 존재함. `Notify_Hit` + `BTT_Attack`의 `CreateBoxHitbox` 경로와는 다른, 보스 전용 독자 메커니즘일 가능성 — 어느 쪽이 실제로 쓰이는 경로인지 정리 필요
 
 ## 핵심 구조
 - 모든 데미지는 `ARLCharacter::ReceiveCustomDamage` 한 곳을 거침 (근접/장판/투사체 공통) — 데미지 관련 로직은 여기만 고치면 셋 다 적용됨
