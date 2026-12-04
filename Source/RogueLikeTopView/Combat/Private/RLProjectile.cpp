@@ -5,6 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "RLCharacter.h"
+#include "RLHealthComponent.h"
 #include "RLCombatFeedbackSubsystem.h"
 #include "RLGameplayAbility_Skill.h"
 #include "RLGameplayTags.h"
@@ -41,6 +42,12 @@ void ARLProjectile::BeginPlay()
 	Super::BeginPlay();
 	SetLifeSpan(MaxLifeTime);
 
+	// ★ 시체(래그돌)·이펙트 액터의 물리 바디(PhysicsBody 등)는 RLProjectile 채널을 기본값 Block으로 받아서
+	//   투사체가 공중에 멈춥니다. BP가 Custom 프로필로 덮어써도 적용되도록 런타임에 무시로 고정합니다.
+	CollisionComp->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+	CollisionComp->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Ignore);
+	CollisionComp->SetCollisionResponseToChannel(ECC_Destructible, ECR_Ignore);
+
 	if (GetInstigator())
 	{
 		CollisionComp->IgnoreActorWhenMoving(GetInstigator(), true);
@@ -65,6 +72,12 @@ void ARLProjectile::OnHit(UPrimitiveComponent* OverlappedComp, AActor* OtherActo
 
 	ARLCharacter* HitCharacter = Cast<ARLCharacter>(OtherActor);
 	if (!HitCharacter)
+	{
+		return;
+	}
+
+	// ★ 사망 페이드 중인 시체는 메시가 아직 투사체와 오버랩되므로, 여기서 걸러야 시체에 막혀 터지지 않고 관통합니다.
+	if (const URLHealthComponent* HitHealth = HitCharacter->GetHealthComponent(); HitHealth && HitHealth->bIsDead)
 	{
 		return;
 	}
