@@ -148,6 +148,37 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stats", meta = (ClampMin = "0.0", ClampMax = "80.0"))
 	float DamageReduction = 0.0f;
 
+	// ==========================================
+	// ★ 속성 피해 증가 & 속성 강화 (AttributeSet 미러, 읽기 전용)
+	// ==========================================
+	// 화염 속성 피해 증가율 (%, 예: 15.0 = +15%)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stats|Element", meta = (ClampMin = "0.0"))
+	float FireDamageBonus = 0.0f;
+
+	// 냉기 속성 피해 증가율 (%, 예: 15.0 = +15%)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stats|Element", meta = (ClampMin = "0.0"))
+	float IceDamageBonus = 0.0f;
+
+	// 번개 속성 피해 증가율 (%, 예: 15.0 = +15%)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stats|Element", meta = (ClampMin = "0.0"))
+	float LightningDamageBonus = 0.0f;
+
+	// 화염 속성 강화 (%, 화상/폭발 피해 및 폭발 범위 강화)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stats|Element", meta = (ClampMin = "0.0"))
+	float FireEnhancement = 0.0f;
+
+	// 냉기 속성 강화 (%, 둔화율 및 빙결 지속시간 강화)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stats|Element", meta = (ClampMin = "0.0"))
+	float IceEnhancement = 0.0f;
+
+	// 번개 속성 강화 (단계, 연쇄 대상 수 +1 및 연쇄 피해 +10% per 단계)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stats|Element", meta = (ClampMin = "0.0"))
+	float LightningEnhancement = 0.0f;
+
+	/** 해당 속성 태그(Skill.Element.*)에 대한 피해 증가율(%) 반환 */
+	UFUNCTION(BlueprintPure, Category = "Stats|Element")
+	float GetElementDamageBonusPercent(const FGameplayTag& ElementTag) const;
+
 	/**
 	 * 입력받은 데미지를 바탕으로 치명타 여부를 주사위 굴려 판정하고,
 	 * 치명타 발생 시 배율을 곱한 최종 피해량을 반환합니다.

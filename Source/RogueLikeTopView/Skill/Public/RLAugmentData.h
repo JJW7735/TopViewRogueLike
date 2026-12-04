@@ -44,6 +44,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Augment|Basic", meta = (ClampMin = "0.01"))
 	float SelectionWeight = 1.0f;
 
+	/**
+	 * 다른 스킬 슬롯에도 같은 증강이 다시 등장할 수 있는지 여부.
+	 * true이거나 ElementOverride가 설정된 속성 부여 증강은 이미 고른 뒤에도 다른 빈 슬롯 후보로 다시 등장합니다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Augment|Basic")
+	bool bAllowMultipleSlots = false;
+
 	// ==========================================
 	// 장착 대상 조건 (태그 기반 판정)
 	// ==========================================
@@ -117,4 +124,12 @@ public:
 	/** 이 증강을 해당 캐릭터의 특정 슬롯 스킬에 붙일 수 있는지 판정합니다. */
 	UFUNCTION(BlueprintPure, Category = "Augment")
 	bool CanApplyToSkill(const ARLCharacter* Character, ESkillSlot Slot, const URLSkillData* Skill) const;
+
+	/** 이 증강이 다른 슬롯에도 재등장 가능한지 (bAllowMultipleSlots 또는 속성 부여 증강) */
+	UFUNCTION(BlueprintPure, Category = "Augment")
+	bool CanAppearOnMultipleSlots() const { return bAllowMultipleSlots || ElementOverride.IsValid(); }
+
+	/** 이 증강의 대표 속성 태그 반환 (ElementOverride → AddedSkillTags → RequiredSkillTags 순으로 Skill.Element.* 조회) */
+	UFUNCTION(BlueprintPure, Category = "Augment")
+	FGameplayTag GetElementTag() const;
 };

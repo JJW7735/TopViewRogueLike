@@ -4,6 +4,7 @@
 #include "RLHealthComponent.h"
 #include "RLSkillComponent.h"
 #include "RLAugmentData.h"
+#include "RLGameplayTags.h"
 #include "RLRewardDataAsset.h"
 #include "RLItemPoolDataAsset.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -24,6 +25,7 @@ void URLRewardSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		BuildDefaultRewardPool();
 	}
+	EnsureDefaultElementRewards();
 
 	LoadAugmentPoolFromAssets();
 }
@@ -58,19 +60,120 @@ void URLRewardSubsystem::RegisterRewardDataAsset(URLRewardDataAsset* DataAsset)
 	}
 }
 
+namespace
+{
+	FGameplayTag GetRewardElementTag(const FRLRewardData& Reward)
+	{
+		for (const FRLStatBonus& Bonus : Reward.StatBonuses)
+		{
+			switch (Bonus.TargetStat)
+			{
+			case ERLTargetStat::FireDamageBonus:
+			case ERLTargetStat::FireEnhancement:
+				return RLGameplayTags::Skill_Element_Fire;
+			case ERLTargetStat::IceDamageBonus:
+			case ERLTargetStat::IceEnhancement:
+				return RLGameplayTags::Skill_Element_Ice;
+			case ERLTargetStat::LightningDamageBonus:
+			case ERLTargetStat::LightningEnhancement:
+				return RLGameplayTags::Skill_Element_Lightning;
+			default:
+				break;
+			}
+		}
+		return FGameplayTag();
+	}
+
+	TMap<FGameplayTag, int32> CollectOwnedElementCounts(const ARLCharacter* Character)
+	{
+		TMap<FGameplayTag, int32> OwnedElementCounts;
+		const URLSkillComponent* SkillComp = Character ? Character->GetSkillComponent() : nullptr;
+		if (!SkillComp)
+		{
+			return OwnedElementCounts;
+		}
+
+		for (const TPair<ESkillSlot, URLSkillData*>& Pair : SkillComp->GetEquippedSkills())
+		{
+			if (!Pair.Value)
+			{
+				continue;
+			}
+
+			FGameplayTag SlotElement = Pair.Value->GetElementTag();
+			if (!SlotElement.IsValid())
+			{
+				if (const URLAugmentData* AppliedAug = SkillComp->GetAppliedAugment(Pair.Key))
+				{
+					SlotElement = AppliedAug->GetElementTag();
+				}
+			}
+
+			if (SlotElement.IsValid())
+			{
+				OwnedElementCounts.FindOrAdd(SlotElement) += 1;
+			}
+		}
+		return OwnedElementCounts;
+	}
+}
+
 TArray<FRLRewardData> URLRewardSubsystem::RollRewards(int32 Count)
+{
+	return RollRewardsForCharacter(nullptr, Count);
+}
+
+TArray<FRLRewardData> URLRewardSubsystem::RollRewardsForCharacter(ARLCharacter* Character, int32 Count)
 {
 	TArray<FRLRewardData> SelectedRewards;
 
 	if (RewardPool.Num() == 0)
 	{
 		BuildDefaultRewardPool();
+		EnsureDefaultElementRewards();
 	}
 
 	if (RewardPool.Num() == 0)
 	{
 		return SelectedRewards;
 	}
+
+	const bool bFilterByOwnedElements = (Character != nullptr);
+	const TMap<FGameplayTag, int32> OwnedElementCounts = bFilterByOwnedElements
+		? CollectOwnedElementCounts(Character)
+		: TMap<FGameplayTag, int32>();
+
+	auto IsRewardEligible = [&](int32 PoolIndex) -> bool
+	{
+		if (!bFilterByOwnedElements)
+		{
+			return true;
+		}
+		const FGameplayTag RewardElement = GetRewardElementTag(RewardPool[PoolIndex]);
+		if (!RewardElement.IsValid())
+		{
+			return true;
+		}
+		return OwnedElementCounts.FindRef(RewardElement) > 0;
+	};
+
+	auto ComputeEffectiveWeight = [&](int32 PoolIndex) -> float
+	{
+		float Weight = FMath::Max(0.1f, RewardPool[PoolIndex].SelectionWeight);
+		if (bFilterByOwnedElements)
+		{
+			const FGameplayTag RewardElement = GetRewardElementTag(RewardPool[PoolIndex]);
+			if (RewardElement.IsValid())
+			{
+				const int32 OwnedCount = OwnedElementCounts.FindRef(RewardElement);
+				if (OwnedCount > 0)
+				{
+					Weight *= (1.0f + FMath::Max(0.0f, ElementSynergyWeightBonusPerSkill) * static_cast<float>(OwnedCount));
+				}
+			}
+		}
+		return Weight;
+	};
 
 	const int32 DesiredCount = FMath::Min(Count, RewardPool.Num());
 	TArray<int32> ChosenIndices;
@@ -102,7 +205,7 @@ TArray<FRLRewardData> URLRewardSubsystem::RollRewards(int32 Count)
 		TArray<int32> Candidates;
 		for (int32 i = 0; i < RewardPool.Num(); ++i)
 		{
-			if (!ChosenIndices.Contains(i) && RewardPool[i].Rarity == TargetRarity)
+			if (!ChosenIndices.Contains(i) && RewardPool[i].Rarity == TargetRarity && IsRewardEligible(i))
 			{
 				Candidates.Add(i);
 			}
@@ -113,7 +216,7 @@ TArray<FRLRewardData> URLRewardSubsystem::RollRewards(int32 Count)
 		{
 			for (int32 i = 0; i < RewardPool.Num(); ++i)
 			{
-				if (!ChosenIndices.Contains(i))
+				if (!ChosenIndices.Contains(i) && IsRewardEligible(i))
 				{
 					Candidates.Add(i);
 				}
@@ -125,11 +228,11 @@ TArray<FRLRewardData> URLRewardSubsystem::RollRewards(int32 Count)
 			break;
 		}
 
-		// 3. SelectionWeight 기반 가중치 랜덤 선택
+		// 3. SelectionWeight + 보유 속성 시너지 기반 가중치 랜덤 선택
 		float TotalWeight = 0.0f;
 		for (int32 CandidateIndex : Candidates)
 		{
-			TotalWeight += FMath::Max(0.1f, RewardPool[CandidateIndex].SelectionWeight);
+			TotalWeight += ComputeEffectiveWeight(CandidateIndex);
 		}
 
 		float RandomWeight = FMath::FRandRange(0.0f, TotalWeight);
@@ -137,7 +240,7 @@ TArray<FRLRewardData> URLRewardSubsystem::RollRewards(int32 Count)
 
 		for (int32 CandidateIndex : Candidates)
 		{
-			const float W = FMath::Max(0.1f, RewardPool[CandidateIndex].SelectionWeight);
+			const float W = ComputeEffectiveWeight(CandidateIndex);
 			if (RandomWeight <= W)
 			{
 				FinalChosenCandidate = CandidateIndex;
@@ -242,13 +345,31 @@ TArray<FRLRewardData> URLRewardSubsystem::RollAugments(ARLCharacter* Character, 
 		}
 	}
 
-	// 증강이 아직 붙지 않은 장착 슬롯 목록
+	// 증강이 아직 붙지 않은 장착 슬롯 목록 & 현재 보유 속성 개수 집계 (속성 시너지 보정용)
 	TArray<ESkillSlot> AvailableSlots;
+	TMap<FGameplayTag, int32> OwnedElementCounts;
 	for (const TPair<ESkillSlot, URLSkillData*>& Pair : SkillComp->GetEquippedSkills())
 	{
-		if (Pair.Value && !SkillComp->HasAugment(Pair.Key))
+		if (Pair.Value)
 		{
-			AvailableSlots.Add(Pair.Key);
+			if (!SkillComp->HasAugment(Pair.Key))
+			{
+				AvailableSlots.Add(Pair.Key);
+			}
+
+			FGameplayTag SlotElement = Pair.Value->GetElementTag();
+			if (!SlotElement.IsValid())
+			{
+				if (const URLAugmentData* AppliedAug = SkillComp->GetAppliedAugment(Pair.Key))
+				{
+					SlotElement = AppliedAug->GetElementTag();
+				}
+			}
+
+			if (SlotElement.IsValid())
+			{
+				OwnedElementCounts.FindOrAdd(SlotElement) += 1;
+			}
 		}
 	}
 	if (AvailableSlots.Num() == 0)
@@ -261,12 +382,17 @@ TArray<FRLRewardData> URLRewardSubsystem::RollAugments(ARLCharacter* Character, 
 	{
 		URLAugmentData* Augment = nullptr;
 		TArray<ESkillSlot> ValidSlots;
+		float EffectiveWeight = 1.0f;
 	};
 
 	TArray<FAugmentCandidate> Candidates;
 	for (URLAugmentData* Augment : AugmentPool)
 	{
-		if (!Augment || AlreadyChosenAugments.Contains(FSoftObjectPath(Augment)))
+		if (!Augment)
+		{
+			continue;
+		}
+		if (!Augment->CanAppearOnMultipleSlots() && AlreadyChosenAugments.Contains(FSoftObjectPath(Augment)))
 		{
 			continue;
 		}
@@ -283,6 +409,19 @@ TArray<FRLRewardData> URLRewardSubsystem::RollAugments(ARLCharacter* Character, 
 
 		if (Candidate.ValidSlots.Num() > 0)
 		{
+			float EffectiveWeight = FMath::Max(0.01f, Augment->SelectionWeight);
+			const FGameplayTag AugmentElement = Augment->GetElementTag();
+			if (AugmentElement.IsValid())
+			{
+				if (const int32* OwnedCount = OwnedElementCounts.Find(AugmentElement))
+				{
+					if (*OwnedCount > 0)
+					{
+						EffectiveWeight *= (1.0f + FMath::Max(0.0f, ElementSynergyWeightBonusPerSkill) * static_cast<float>(*OwnedCount));
+					}
+				}
+			}
+			Candidate.EffectiveWeight = EffectiveWeight;
 			Candidates.Add(MoveTemp(Candidate));
 		}
 	}
@@ -293,14 +432,14 @@ TArray<FRLRewardData> URLRewardSubsystem::RollAugments(ARLCharacter* Character, 
 		float TotalWeight = 0.0f;
 		for (const FAugmentCandidate& Cand : Candidates)
 		{
-			TotalWeight += FMath::Max(0.01f, Cand.Augment->SelectionWeight);
+			TotalWeight += Cand.EffectiveWeight;
 		}
 
 		float RandomWeight = FMath::FRandRange(0.0f, TotalWeight);
 		int32 ChosenIdx = 0;
 		for (int32 i = 0; i < Candidates.Num(); ++i)
 		{
-			const float W = FMath::Max(0.01f, Candidates[i].Augment->SelectionWeight);
+			const float W = Candidates[i].EffectiveWeight;
 			if (RandomWeight <= W)
 			{
 				ChosenIdx = i;
@@ -448,8 +587,21 @@ void URLRewardSubsystem::RecordAcquiredReward(const FRLRewardData& Reward)
 	}
 
 	// RewardID가 없는 보상(옛 데이터 등)은 이름으로 같은 보상인지 판단
+	// 증강 보상은 같은 증강이라도 슬롯([Q], [W] 등)이 다르면 별도 항목으로 기록
 	FRLAcquiredReward* Existing = AcquiredRewards.FindByPredicate([&Reward](const FRLAcquiredReward& Entry)
 	{
+		if (Reward.IsAugmentReward() || Entry.Reward.IsAugmentReward())
+		{
+			if (!Reward.IsAugmentReward() || !Entry.Reward.IsAugmentReward())
+			{
+				return false;
+			}
+			if (Entry.Reward.AugmentSlot != Reward.AugmentSlot)
+			{
+				return false;
+			}
+		}
+
 		if (!Reward.RewardID.IsNone())
 		{
 			return Entry.Reward.RewardID == Reward.RewardID;
@@ -728,5 +880,91 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.StatBonuses.Add({ ERLTargetStat::DamageReduction, 12.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_Regeneration.T_Regeneration")));
 		RewardPool.Add(R);
+	}
+}
+
+void URLRewardSubsystem::EnsureDefaultElementRewards()
+{
+	auto AddIfMissing = [this](const FRLRewardData& Candidate)
+	{
+		const bool bExists = RewardPool.ContainsByPredicate([&Candidate](const FRLRewardData& Existing)
+		{
+			return !Candidate.RewardID.IsNone() && Existing.RewardID == Candidate.RewardID;
+		});
+		if (!bExists)
+		{
+			RewardPool.Add(Candidate);
+		}
+	};
+
+	// ----------------------------------------------------
+	// 속성별 피해 증가 (희귀 등급 - Rare)
+	// ----------------------------------------------------
+	{
+		FRLRewardData R;
+		R.RewardID = FName("Element_FireDamage");
+		R.RewardName = NSLOCTEXT("RLReward", "Element_FireDamage", "화염의 축복");
+		R.Description = NSLOCTEXT("RLReward", "Element_FireDamage_Desc", "화염 속성 피해가 15% 증가합니다.");
+		R.Rarity = ERLRewardRarity::Rare;
+		R.StatBonuses.Add({ ERLTargetStat::FireDamageBonus, 15.0f });
+		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_StrokeOfAnger.T_StrokeOfAnger")));
+		AddIfMissing(R);
+	}
+	{
+		FRLRewardData R;
+		R.RewardID = FName("Element_IceDamage");
+		R.RewardName = NSLOCTEXT("RLReward", "Element_IceDamage", "서리의 축복");
+		R.Description = NSLOCTEXT("RLReward", "Element_IceDamage_Desc", "냉기 속성 피해가 15% 증가합니다.");
+		R.Rarity = ERLRewardRarity::Rare;
+		R.StatBonuses.Add({ ERLTargetStat::IceDamageBonus, 15.0f });
+		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_EnergyRecharge.T_EnergyRecharge")));
+		AddIfMissing(R);
+	}
+	{
+		FRLRewardData R;
+		R.RewardID = FName("Element_LightningDamage");
+		R.RewardName = NSLOCTEXT("RLReward", "Element_LightningDamage", "뇌전의 축복");
+		R.Description = NSLOCTEXT("RLReward", "Element_LightningDamage_Desc", "번개 속성 피해가 15% 증가합니다.");
+		R.Rarity = ERLRewardRarity::Rare;
+		R.StatBonuses.Add({ ERLTargetStat::LightningDamageBonus, 15.0f });
+		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_StormAttack.T_StormAttack")));
+		AddIfMissing(R);
+	}
+
+	// ----------------------------------------------------
+	// 속성 강화 (영웅 등급 - Epic)
+	// ----------------------------------------------------
+	{
+		FRLRewardData R;
+		R.RewardID = FName("Element_FireEnhance");
+		R.RewardName = NSLOCTEXT("RLReward", "Element_FireEnhance", "업화의 각성");
+		R.Description = NSLOCTEXT("RLReward", "Element_FireEnhance_Desc", "화염 피해 +10%, 화상 및 화염 폭발 효과가 25% 강화됩니다.");
+		R.Rarity = ERLRewardRarity::Epic;
+		R.StatBonuses.Add({ ERLTargetStat::FireDamageBonus, 10.0f });
+		R.StatBonuses.Add({ ERLTargetStat::FireEnhancement, 25.0f });
+		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_VindictiveFury.T_VindictiveFury")));
+		AddIfMissing(R);
+	}
+	{
+		FRLRewardData R;
+		R.RewardID = FName("Element_IceEnhance");
+		R.RewardName = NSLOCTEXT("RLReward", "Element_IceEnhance", "혹한의 각성");
+		R.Description = NSLOCTEXT("RLReward", "Element_IceEnhance_Desc", "냉기 피해 +10%, 둔화 및 빙결 지속시간이 25% 강화됩니다.");
+		R.Rarity = ERLRewardRarity::Epic;
+		R.StatBonuses.Add({ ERLTargetStat::IceDamageBonus, 10.0f });
+		R.StatBonuses.Add({ ERLTargetStat::IceEnhancement, 25.0f });
+		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_CursedCut.T_CursedCut")));
+		AddIfMissing(R);
+	}
+	{
+		FRLRewardData R;
+		R.RewardID = FName("Element_LightningEnhance");
+		R.RewardName = NSLOCTEXT("RLReward", "Element_LightningEnhance", "천둥의 각성");
+		R.Description = NSLOCTEXT("RLReward", "Element_LightningEnhance_Desc", "번개 피해 +10%, 번개 연쇄 대상 +1명 및 연쇄 피해 +10% 증가합니다.");
+		R.Rarity = ERLRewardRarity::Epic;
+		R.StatBonuses.Add({ ERLTargetStat::LightningDamageBonus, 10.0f });
+		R.StatBonuses.Add({ ERLTargetStat::LightningEnhancement, 1.0f });
+		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_UltimatePower.T_UltimatePower")));
+		AddIfMissing(R);
 	}
 }

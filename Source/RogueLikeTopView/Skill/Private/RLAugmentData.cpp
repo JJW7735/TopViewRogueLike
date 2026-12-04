@@ -1,5 +1,6 @@
 ﻿#include "RLAugmentData.h"
 #include "RLCharacter.h"
+#include "RLGameplayTags.h"
 
 bool URLAugmentData::CanApplyToSkill(const ARLCharacter* Character, ESkillSlot Slot, const URLSkillData* Skill) const
 {
@@ -61,4 +62,31 @@ bool URLAugmentData::CanApplyToSkill(const ARLCharacter* Character, ESkillSlot S
 	}
 
 	return true;
+}
+
+FGameplayTag URLAugmentData::GetElementTag() const
+{
+	if (ElementOverride.IsValid())
+	{
+		return ElementOverride;
+	}
+
+	const FGameplayTag ElementRoot = RLGameplayTags::Skill_Element;
+	for (const FGameplayTag& Tag : AddedSkillTags)
+	{
+		if (Tag.MatchesTag(ElementRoot) && Tag != ElementRoot)
+		{
+			return Tag;
+		}
+	}
+
+	for (const FGameplayTag& Tag : RequiredSkillTags)
+	{
+		if (Tag.MatchesTag(ElementRoot) && Tag != ElementRoot)
+		{
+			return Tag;
+		}
+	}
+
+	return FGameplayTag();
 }

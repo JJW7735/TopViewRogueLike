@@ -5,6 +5,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "RLAttributeSet.h"
 #include "RLGameplayEffects.h"
+#include "RLGameplayTags.h"
 #include "RLDamageExecution.h"
 
 URLStatComponent::URLStatComponent()
@@ -23,7 +24,13 @@ const TArray<ERLTargetStat>& URLStatComponent::GetCombatStats()
 		ERLTargetStat::MoveSpeed,
 		ERLTargetStat::AttackSpeed,
 		ERLTargetStat::Defense,
-		ERLTargetStat::DamageReduction
+		ERLTargetStat::DamageReduction,
+		ERLTargetStat::FireDamageBonus,
+		ERLTargetStat::IceDamageBonus,
+		ERLTargetStat::LightningDamageBonus,
+		ERLTargetStat::FireEnhancement,
+		ERLTargetStat::IceEnhancement,
+		ERLTargetStat::LightningEnhancement
 	};
 	return CombatStats;
 }
@@ -40,6 +47,12 @@ FGameplayAttribute URLStatComponent::GetAttributeForStat(ERLTargetStat Stat)
 	case ERLTargetStat::AttackSpeed:          return URLAttributeSet::GetAttackSpeedAttribute();
 	case ERLTargetStat::Defense:              return URLAttributeSet::GetDefenseAttribute();
 	case ERLTargetStat::DamageReduction:      return URLAttributeSet::GetDamageReductionAttribute();
+	case ERLTargetStat::FireDamageBonus:      return URLAttributeSet::GetFireDamageBonusAttribute();
+	case ERLTargetStat::IceDamageBonus:       return URLAttributeSet::GetIceDamageBonusAttribute();
+	case ERLTargetStat::LightningDamageBonus: return URLAttributeSet::GetLightningDamageBonusAttribute();
+	case ERLTargetStat::FireEnhancement:      return URLAttributeSet::GetFireEnhancementAttribute();
+	case ERLTargetStat::IceEnhancement:       return URLAttributeSet::GetIceEnhancementAttribute();
+	case ERLTargetStat::LightningEnhancement: return URLAttributeSet::GetLightningEnhancementAttribute();
 	default:                                  return FGameplayAttribute(); // MaxHealth / HealPercent는 RLHealthComponent 담당
 	}
 }
@@ -73,7 +86,13 @@ void URLStatComponent::BeginPlay()
 		{ ERLTargetStat::MoveSpeed, MoveSpeed },
 		{ ERLTargetStat::AttackSpeed, AttackSpeed },
 		{ ERLTargetStat::Defense, Defense },
-		{ ERLTargetStat::DamageReduction, DamageReduction }
+		{ ERLTargetStat::DamageReduction, DamageReduction },
+		{ ERLTargetStat::FireDamageBonus, FireDamageBonus },
+		{ ERLTargetStat::IceDamageBonus, IceDamageBonus },
+		{ ERLTargetStat::LightningDamageBonus, LightningDamageBonus },
+		{ ERLTargetStat::FireEnhancement, FireEnhancement },
+		{ ERLTargetStat::IceEnhancement, IceEnhancement },
+		{ ERLTargetStat::LightningEnhancement, LightningEnhancement }
 	};
 
 	bSuppressBroadcast = true;
@@ -120,6 +139,33 @@ void URLStatComponent::SyncFromAttributes()
 	AttackSpeed = AbilitySystemComp->GetNumericAttribute(URLAttributeSet::GetAttackSpeedAttribute());
 	Defense = AbilitySystemComp->GetNumericAttribute(URLAttributeSet::GetDefenseAttribute());
 	DamageReduction = AbilitySystemComp->GetNumericAttribute(URLAttributeSet::GetDamageReductionAttribute());
+	FireDamageBonus = AbilitySystemComp->GetNumericAttribute(URLAttributeSet::GetFireDamageBonusAttribute());
+	IceDamageBonus = AbilitySystemComp->GetNumericAttribute(URLAttributeSet::GetIceDamageBonusAttribute());
+	LightningDamageBonus = AbilitySystemComp->GetNumericAttribute(URLAttributeSet::GetLightningDamageBonusAttribute());
+	FireEnhancement = AbilitySystemComp->GetNumericAttribute(URLAttributeSet::GetFireEnhancementAttribute());
+	IceEnhancement = AbilitySystemComp->GetNumericAttribute(URLAttributeSet::GetIceEnhancementAttribute());
+	LightningEnhancement = AbilitySystemComp->GetNumericAttribute(URLAttributeSet::GetLightningEnhancementAttribute());
+}
+
+float URLStatComponent::GetElementDamageBonusPercent(const FGameplayTag& ElementTag) const
+{
+	if (!ElementTag.IsValid())
+	{
+		return 0.0f;
+	}
+	if (ElementTag == RLGameplayTags::Skill_Element_Fire)
+	{
+		return FMath::Max(0.0f, FireDamageBonus);
+	}
+	if (ElementTag == RLGameplayTags::Skill_Element_Ice)
+	{
+		return FMath::Max(0.0f, IceDamageBonus);
+	}
+	if (ElementTag == RLGameplayTags::Skill_Element_Lightning)
+	{
+		return FMath::Max(0.0f, LightningDamageBonus);
+	}
+	return 0.0f;
 }
 
 void URLStatComponent::ApplyMoveSpeedToMovement() const

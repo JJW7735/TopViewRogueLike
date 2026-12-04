@@ -997,6 +997,12 @@ void URLSaveSubsystem::GatherPlayerData(ARLCharacter* PlayerCharacter, FRLRunSav
 		OutData.Stats.AttackSpeed = StatComp->GetStatBase(ERLTargetStat::AttackSpeed);
 		OutData.Stats.Defense = StatComp->GetStatBase(ERLTargetStat::Defense);
 		OutData.Stats.DamageReduction = StatComp->GetStatBase(ERLTargetStat::DamageReduction);
+		OutData.Stats.FireDamageBonus = StatComp->GetStatBase(ERLTargetStat::FireDamageBonus);
+		OutData.Stats.IceDamageBonus = StatComp->GetStatBase(ERLTargetStat::IceDamageBonus);
+		OutData.Stats.LightningDamageBonus = StatComp->GetStatBase(ERLTargetStat::LightningDamageBonus);
+		OutData.Stats.FireEnhancement = StatComp->GetStatBase(ERLTargetStat::FireEnhancement);
+		OutData.Stats.IceEnhancement = StatComp->GetStatBase(ERLTargetStat::IceEnhancement);
+		OutData.Stats.LightningEnhancement = StatComp->GetStatBase(ERLTargetStat::LightningEnhancement);
 	}
 
 	// 3. 인벤토리 수집
@@ -1107,6 +1113,13 @@ void URLSaveSubsystem::ApplyPlayerData(ARLCharacter* PlayerCharacter, const FRLR
 			InData.Stats.Defense,
 			InData.Stats.DamageReduction
 		);
+		StatComp->SetStatBase(ERLTargetStat::FireDamageBonus, InData.Stats.FireDamageBonus);
+		StatComp->SetStatBase(ERLTargetStat::IceDamageBonus, InData.Stats.IceDamageBonus);
+		StatComp->SetStatBase(ERLTargetStat::LightningDamageBonus, InData.Stats.LightningDamageBonus);
+		StatComp->SetStatBase(ERLTargetStat::FireEnhancement, InData.Stats.FireEnhancement);
+		StatComp->SetStatBase(ERLTargetStat::IceEnhancement, InData.Stats.IceEnhancement);
+		StatComp->SetStatBase(ERLTargetStat::LightningEnhancement, InData.Stats.LightningEnhancement);
+		StatComp->NotifyStatsChanged();
 	}
 
 	// 2. 인벤토리 복원 (패시브 아이템 GE가 여기서 다시 걸림)

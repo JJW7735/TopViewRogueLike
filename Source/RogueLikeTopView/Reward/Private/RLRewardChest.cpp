@@ -182,7 +182,7 @@ void ARLRewardChest::OpenChest(ARLCharacter* Interactor)
 	// 증강을 붙일 슬롯이나 조건 통과 증강이 없으면 일반 보상 카드로 대체
 	if (Rewards.Num() == 0)
 	{
-		Rewards = Subsystem->RollRewards(CardCount);
+		Rewards = Subsystem->RollRewardsForCharacter(Interactor, CardCount);
 	}
 
 	// 1. UI 위젯이 있으면 화면에 3지선다 팝업

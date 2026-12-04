@@ -92,6 +92,39 @@ public:
 	RL_ATTRIBUTE_ACCESSORS(URLAttributeSet, MoveSpeed)
 
 	// ==========================================
+	// ★ 속성 피해 증가 & 속성 강화
+	// ==========================================
+	// 화염 속성 피해 증가율 (%, 예: 15.0 = +15%)
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Element")
+	FGameplayAttributeData FireDamageBonus;
+	RL_ATTRIBUTE_ACCESSORS(URLAttributeSet, FireDamageBonus)
+
+	// 냉기 속성 피해 증가율 (%, 예: 15.0 = +15%)
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Element")
+	FGameplayAttributeData IceDamageBonus;
+	RL_ATTRIBUTE_ACCESSORS(URLAttributeSet, IceDamageBonus)
+
+	// 번개 속성 피해 증가율 (%, 예: 15.0 = +15%)
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Element")
+	FGameplayAttributeData LightningDamageBonus;
+	RL_ATTRIBUTE_ACCESSORS(URLAttributeSet, LightningDamageBonus)
+
+	// 화염 속성 강화 (%, 화상/폭발 피해 및 범위 강화)
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Element")
+	FGameplayAttributeData FireEnhancement;
+	RL_ATTRIBUTE_ACCESSORS(URLAttributeSet, FireEnhancement)
+
+	// 냉기 속성 강화 (%, 둔화율 및 빙결 지속시간 강화)
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Element")
+	FGameplayAttributeData IceEnhancement;
+	RL_ATTRIBUTE_ACCESSORS(URLAttributeSet, IceEnhancement)
+
+	// 번개 속성 강화 (단계, 연쇄 대상 수 +1 및 연쇄 피해 +10% per 단계)
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Element")
+	FGameplayAttributeData LightningEnhancement;
+	RL_ATTRIBUTE_ACCESSORS(URLAttributeSet, LightningEnhancement)
+
+	// ==========================================
 	// ★ 메타 어트리뷰트 (저장되지 않는 임시 값)
 	// ==========================================
 	// 데미지 GE는 Health를 직접 깎지 않고 여기에 "들어온 피해량"을 넣습니다.

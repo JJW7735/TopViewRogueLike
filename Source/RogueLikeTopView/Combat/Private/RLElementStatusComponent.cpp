@@ -43,6 +43,7 @@ void URLElementStatusComponent::ClearAllStatuses()
 	LastFireCauser.Reset();
 
 	ChillStacks = 0;
+	LastIceCauser.Reset();
 	ClearChillSlowEffect();
 
 	if (bHadBurn)
@@ -123,7 +124,16 @@ void URLElementStatusComponent::OnBurnTick()
 		return;
 	}
 
-	const float DamagePerStack = FMath::Max(BurnMinTickDamagePerStack, LastFireDamageReference * BurnTickDamageRatioPerStack);
+	float FireEnhancementMultiplier = 1.0f;
+	if (const ARLCharacter* CauserChar = Cast<ARLCharacter>(LastFireCauser.Get()))
+	{
+		if (const URLStatComponent* CauserStat = CauserChar->GetStatComponent())
+		{
+			FireEnhancementMultiplier += FMath::Max(0.0f, CauserStat->FireEnhancement) / 100.0f;
+		}
+	}
+
+	const float DamagePerStack = FMath::Max(BurnMinTickDamagePerStack, LastFireDamageReference * BurnTickDamageRatioPerStack) * FireEnhancementMultiplier;
 
 	FRLDamageData BurnTickDamage;
 	BurnTickDamage.BaseDamage = DamagePerStack * BurnStacks;
@@ -171,8 +181,18 @@ void URLElementStatusComponent::TriggerFireExplosion()
 	UWorld* World = GetWorld();
 
 	// 폭발 피해 전달 전에 스택과 타이머를 먼저 비워 재진입/무한 루프 차단
-	const float ExplosionDamageAmount = FMath::Max(BurnMinTickDamagePerStack * FireMaxStacks, LastFireDamageReference * FireExplosionDamageMultiplier);
 	AActor* Causer = LastFireCauser.Get();
+	float FireEnhancementPercent = 0.0f;
+	if (const ARLCharacter* CauserChar = Cast<ARLCharacter>(Causer))
+	{
+		if (const URLStatComponent* CauserStat = CauserChar->GetStatComponent())
+		{
+			FireEnhancementPercent = FMath::Max(0.0f, CauserStat->FireEnhancement);
+		}
+	}
+	const float FireDamageScale = 1.0f + (FireEnhancementPercent / 100.0f);
+	const float EffectiveExplosionRadius = FireExplosionRadius * FMath::Clamp(1.0f + (FireEnhancementPercent / 200.0f), 1.0f, 2.0f);
+	const float ExplosionDamageAmount = FMath::Max(BurnMinTickDamagePerStack * FireMaxStacks, LastFireDamageReference * FireExplosionDamageMultiplier) * FireDamageScale;
 
 	OnBurnExpired();
 
@@ -187,14 +207,14 @@ void URLElementStatusComponent::TriggerFireExplosion()
 	if (GEngine)
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 2.0f, FColor::Orange,
-			FString::Printf(TEXT("🔥 [화염 폭발!] [%s] 주변 %.0fcm에 %.1f 광역 피해"), *OwnerChar->GetName(), FireExplosionRadius, ExplosionDamageAmount));
+			FString::Printf(TEXT("🔥 [화염 폭발!] [%s] 주변 %.0fcm에 %.1f 광역 피해"), *OwnerChar->GetName(), EffectiveExplosionRadius, ExplosionDamageAmount));
 	}
 
 	OnElementReactionTriggered.Broadcast(RLGameplayTags::Skill_Element_Fire, ExplosionOrigin);
 
 	// 대상 스냅샷 수집 후 피해 전달 (피해 중 사망/파괴로 이터레이터 깨짐 방지)
 	TArray<ARLCharacter*> Targets;
-	const float RadiusSq = FireExplosionRadius * FireExplosionRadius;
+	const float RadiusSq = EffectiveExplosionRadius * EffectiveExplosionRadius;
 	for (TActorIterator<ARLCharacter> It(World); It; ++It)
 	{
 		ARLCharacter* Candidate = *It;
@@ -245,20 +265,31 @@ void URLElementStatusComponent::HandleIceHit(const FRLDamageData& DamageData, fl
 	const bool bIsBoss = EnemyChar && EnemyChar->IsBossEnemy();
 
 	ChillStacks = FMath::Min(ChillStacks + 1, IceMaxStacks);
+	LastIceCauser = DamageData.DamageCauser;
 
 	if (ChillStacks >= IceMaxStacks && !bIsBoss)
 	{
+		float IceEnhancementScale = 1.0f;
+		if (const ARLCharacter* CauserChar = Cast<ARLCharacter>(DamageData.DamageCauser))
+		{
+			if (const URLStatComponent* CauserStat = CauserChar->GetStatComponent())
+			{
+				IceEnhancementScale += FMath::Max(0.0f, CauserStat->IceEnhancement) / 100.0f;
+			}
+		}
+		const float EffectiveFreezeDuration = FreezeDuration * IceEnhancementScale;
+
 		// 일반/비보스 대상: 5스택 도달 → 빙결(기존 스턴 경로 재사용) + 스택 초기화
 		OnChillExpired();
 
 		if (GEngine)
 		{
 			GEngine->AddOnScreenDebugMessage(-1, 2.0f, FColor::Cyan,
-				FString::Printf(TEXT("❄️ [빙결!] [%s] %.1f초 동안 빙결"), *OwnerChar->GetName(), FreezeDuration));
+				FString::Printf(TEXT("❄️ [빙결!] [%s] %.1f초 동안 빙결"), *OwnerChar->GetName(), EffectiveFreezeDuration));
 		}
 
 		OnElementReactionTriggered.Broadcast(RLGameplayTags::Skill_Element_Ice, OwnerChar->GetActorLocation());
-		OwnerChar->ApplyStun(FreezeDuration);
+		OwnerChar->ApplyStun(EffectiveFreezeDuration);
 		return;
 	}
 
@@ -286,8 +317,17 @@ void URLElementStatusComponent::RefreshChillSlowEffect()
 		return;
 	}
 
+	float IceEnhancementScale = 1.0f;
+	if (const ARLCharacter* CauserChar = Cast<ARLCharacter>(LastIceCauser.Get()))
+	{
+		if (const URLStatComponent* CauserStat = CauserChar->GetStatComponent())
+		{
+			IceEnhancementScale += FMath::Max(0.0f, CauserStat->IceEnhancement) / 100.0f;
+		}
+	}
+
 	const float UnslowedMoveSpeed = FMath::Max(StatComp->GetStatValue(ERLTargetStat::MoveSpeed), 0.0f);
-	const float SlowRatio = FMath::Clamp(ChillSlowRatioPerStack * ChillStacks, 0.0f, 0.80f);
+	const float SlowRatio = FMath::Clamp(ChillSlowRatioPerStack * IceEnhancementScale * ChillStacks, 0.0f, 0.80f);
 
 	FRLStatBonus SlowBonus;
 	SlowBonus.TargetStat = ERLTargetStat::MoveSpeed;
@@ -320,6 +360,7 @@ void URLElementStatusComponent::OnChillExpired()
 
 	const bool bHadChill = ChillStacks > 0;
 	ChillStacks = 0;
+	LastIceCauser.Reset();
 	ClearChillSlowEffect();
 
 	if (bHadChill)
@@ -380,8 +421,19 @@ void URLElementStatusComponent::HandleLightningHit(const FRLDamageData& DamageDa
 		return A.DistSq < B.DistSq;
 	});
 
-	const int32 NumToChain = FMath::Min(LightningChainMaxTargets, Candidates.Num());
-	const float ChainDamageAmount = FinalDamageAmount * LightningChainDamageRatio;
+	float LightningEnhancementLevel = 0.0f;
+	if (const ARLCharacter* CauserChar = Cast<ARLCharacter>(DamageData.DamageCauser))
+	{
+		if (const URLStatComponent* CauserStat = CauserChar->GetStatComponent())
+		{
+			LightningEnhancementLevel = FMath::Max(0.0f, CauserStat->LightningEnhancement);
+		}
+	}
+	const int32 EffectiveMaxTargets = LightningChainMaxTargets + FMath::FloorToInt(LightningEnhancementLevel);
+	const float EffectiveChainRatio = LightningChainDamageRatio + (0.10f * LightningEnhancementLevel);
+
+	const int32 NumToChain = FMath::Min(EffectiveMaxTargets, Candidates.Num());
+	const float ChainDamageAmount = FinalDamageAmount * EffectiveChainRatio;
 
 	if (GEngine)
 	{

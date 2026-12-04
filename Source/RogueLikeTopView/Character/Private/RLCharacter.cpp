@@ -329,12 +329,29 @@ void ARLCharacter::ReceiveCustomDamage(const FRLDamageData& DamageData, const FH
         LaunchClampedToNav(KnockbackDir * (DamageData.KnockbackForce * KnockbackMultiplier) + FVector(0.f, 0.f, 150.f), true, true);
     }
 
+    // ★ 공격자의 속성별 피해 증가(%) 반영 (원본 속성 공격에만 적용, 2차 피해는 Element가 비어 있어 이중 적용 없음)
+    float EffectiveRawDamage = DamageData.BaseDamage;
+    if (DamageData.Element.IsValid())
+    {
+        if (const ARLCharacter* CauserCharacter = Cast<ARLCharacter>(DamageData.DamageCauser))
+        {
+            if (const URLStatComponent* CauserStat = CauserCharacter->GetStatComponent())
+            {
+                const float ElementBonusPercent = CauserStat->GetElementDamageBonusPercent(DamageData.Element);
+                if (ElementBonusPercent > 0.0f)
+                {
+                    EffectiveRawDamage *= (1.0f + ElementBonusPercent / 100.0f);
+                }
+            }
+        }
+    }
+
     // ★ 피해 적용 (GAS): 공격자 ASC → URLGE_Damage → URLDamageExecution(방어력/피해감소 경감) → Health 감소.
     // State.IgnoreDefense 태그(보스 대경직 등)나 bTrueDamage면 Execution이 경감을 건너뜁니다.
     const float FinalDamageAmount = HealthComp
-        ? HealthComp->ApplyIncomingDamage(DamageData.BaseDamage, DamageData.DamageCauser, DamageData.bTrueDamage)
+        ? HealthComp->ApplyIncomingDamage(EffectiveRawDamage, DamageData.DamageCauser, DamageData.bTrueDamage)
         : 0.0f;
-    const float ReducedAmount = FMath::Max(0.0f, DamageData.BaseDamage - FinalDamageAmount);
+    const float ReducedAmount = FMath::Max(0.0f, EffectiveRawDamage - FinalDamageAmount);
 
     FString CauserName = DamageData.DamageCauser ? DamageData.DamageCauser->GetName() : TEXT("Environment");
     FString DefenseMsg = (ReducedAmount > 0.0f) ? FString::Printf(TEXT(" (방어 감쇄: -%.1f)"), ReducedAmount) : TEXT("");
@@ -594,7 +611,7 @@ void ARLCharacter::OpenPendingLevelUpRewardUI()
     }
     else
     {
-        Rewards = Subsystem->RollRewards(3);
+        Rewards = Subsystem->RollRewardsForCharacter(this, 3);
     }
 
     APlayerController* PC = Cast<APlayerController>(GetController());

@@ -35,13 +35,25 @@ public:
 	TArray<FRLRewardData> RollRewards(int32 Count = 3);
 
 	/**
+	 * 캐릭터의 보유 속성을 반영해 무작위 N개의 보상 카드를 추첨합니다 (레벨업/일반 상자용).
+	 * - 보유하지 않은 속성 전용 카드는 제외해 낭비 카드를 막습니다.
+	 * - 보유 중인 속성의 피해 증가/속성 강화 카드는 ElementSynergyWeightBonusPerSkill 배율로 가중치가 상승합니다.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Reward")
+	TArray<FRLRewardData> RollRewardsForCharacter(ARLCharacter* Character, int32 Count = 3);
+
+	/**
 	 * ★ 증강 3지선다 추첨:
-	 * (증강이 아직 없는 슬롯 × 조건을 통과하는 증강) 중 이번 판에 아직 고르지 않은 서로 다른 증강을
-	 * 증강 DA의 SelectionWeight만 사용해 최대 Count개 뽑아 FRLRewardData 카드 배열로 반환합니다.
+	 * (증강이 아직 없는 슬롯 × 조건을 통과하는 증강) 중 서로 다른 증강을
+	 * 증강 DA의 SelectionWeight + 보유 속성 시너지 보정 가중치로 최대 Count개 뽑아 FRLRewardData 카드 배열로 반환합니다.
 	 * 붙일 수 있는 증강/슬롯이 없으면 빈 배열을 반환합니다 (호출 측에서 일반 카드로 폴백).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Reward|Augment")
 	TArray<FRLRewardData> RollAugments(ARLCharacter* Character, int32 Count = 3);
+
+	/** 보유한 같은 속성 스킬 1개당 해당 속성 증강의 추첨 가중치 추가 배율 (1.5 = 1개 보유 시 2.5배, 2개 보유 시 4.0배) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reward|Augment", meta = (ClampMin = "0.0"))
+	float ElementSynergyWeightBonusPerSkill = 1.5f;
 
 	/** 외부 증강 DataAsset을 풀에 수동 등록합니다 (기본은 /Game/DataAsset/Augment/ 자동 스캔). */
 	UFUNCTION(BlueprintCallable, Category = "Reward|Augment")
@@ -107,4 +119,7 @@ protected:
 
 	/** 기본 제공 보상 풀 구축 (DataAsset이 없어도 즉시 동작하도록 16+종의 풍부한 보상 탑재) */
 	void BuildDefaultRewardPool();
+
+	/** DA_ItemPool에 속성 피해 증가/속성 강화 카드가 아직 없으면 기본 속성 보상 카드를 보충합니다. */
+	void EnsureDefaultElementRewards();
 };

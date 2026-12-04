@@ -44,7 +44,13 @@ enum class ERLTargetStat : uint8
 	Defense                 UMETA(DisplayName = "방어력"),
 	DamageReduction         UMETA(DisplayName = "피해 감소율"),
 	MaxHealth               UMETA(DisplayName = "최대 체력"),
-	HealPercent             UMETA(DisplayName = "체력 회복")
+	HealPercent             UMETA(DisplayName = "체력 회복"),
+	FireDamageBonus         UMETA(DisplayName = "화염 피해 증가(%)"),
+	IceDamageBonus          UMETA(DisplayName = "냉기 피해 증가(%)"),
+	LightningDamageBonus    UMETA(DisplayName = "번개 피해 증가(%)"),
+	FireEnhancement         UMETA(DisplayName = "화염 강화(%)"),
+	IceEnhancement          UMETA(DisplayName = "냉기 강화(%)"),
+	LightningEnhancement    UMETA(DisplayName = "번개 강화(연쇄)")
 };
 
 /**

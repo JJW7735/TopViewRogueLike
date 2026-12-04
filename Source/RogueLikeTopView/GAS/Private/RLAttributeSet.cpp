@@ -14,6 +14,12 @@ URLAttributeSet::URLAttributeSet()
 	InitDefense(10.0f);
 	InitDamageReduction(0.0f);
 	InitMoveSpeed(600.0f);
+	InitFireDamageBonus(0.0f);
+	InitIceDamageBonus(0.0f);
+	InitLightningDamageBonus(0.0f);
+	InitFireEnhancement(0.0f);
+	InitIceEnhancement(0.0f);
+	InitLightningEnhancement(0.0f);
 	InitIncomingDamage(0.0f);
 }
 
@@ -45,7 +51,9 @@ void URLAttributeSet::ClampAttribute(const FGameplayAttribute& Attribute, float&
 		NewValue = FMath::Max(NewValue, 0.1f);
 	}
 	else if (Attribute == GetMoveSpeedAttribute()
-		|| Attribute == GetAttackPowerAttribute() || Attribute == GetAbilityPowerAttribute())
+		|| Attribute == GetAttackPowerAttribute() || Attribute == GetAbilityPowerAttribute()
+		|| Attribute == GetFireDamageBonusAttribute() || Attribute == GetIceDamageBonusAttribute() || Attribute == GetLightningDamageBonusAttribute()
+		|| Attribute == GetFireEnhancementAttribute() || Attribute == GetIceEnhancementAttribute() || Attribute == GetLightningEnhancementAttribute())
 	{
 		NewValue = FMath::Max(NewValue, 0.0f);
 	}

@@ -35,6 +35,12 @@ namespace RLGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Stat_AttackSpeed, "Data.Stat.AttackSpeed", "SetByCaller: 공격 속도 증감량");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Stat_Defense, "Data.Stat.Defense", "SetByCaller: 방어력 증감량");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Stat_DamageReduction, "Data.Stat.DamageReduction", "SetByCaller: 피해 감소율 증감량(덮어쓰기 GE에서는 고정값)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Stat_FireDamageBonus, "Data.Stat.FireDamageBonus", "SetByCaller: 화염 피해 증가(%) 증감량");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Stat_IceDamageBonus, "Data.Stat.IceDamageBonus", "SetByCaller: 냉기 피해 증가(%) 증감량");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Stat_LightningDamageBonus, "Data.Stat.LightningDamageBonus", "SetByCaller: 번개 피해 증가(%) 증감량");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Stat_FireEnhancement, "Data.Stat.FireEnhancement", "SetByCaller: 화염 속성 강화(%) 증감량");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Stat_IceEnhancement, "Data.Stat.IceEnhancement", "SetByCaller: 냉기 속성 강화(%) 증감량");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Stat_LightningEnhancement, "Data.Stat.LightningEnhancement", "SetByCaller: 번개 속성 강화(연쇄 단계) 증감량");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Skill_Release, "GameplayCue.Skill.Release", "스킬 발동 이펙트 (1회, 스킬 데이터의 ReleaseVFX)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Skill_Charge, "GameplayCue.Skill.Charge", "캐스팅/차지 중 이펙트 (지속, 스킬 데이터의 ChargeVFX)");

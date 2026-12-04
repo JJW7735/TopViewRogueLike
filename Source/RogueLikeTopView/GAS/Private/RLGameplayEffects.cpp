@@ -97,7 +97,13 @@ namespace RLGameplayEffectUtils
 			{ URLAttributeSet::GetMoveSpeedAttribute(), RLGameplayTags::Data_Stat_MoveSpeed },
 			{ URLAttributeSet::GetAttackSpeedAttribute(), RLGameplayTags::Data_Stat_AttackSpeed },
 			{ URLAttributeSet::GetDefenseAttribute(), RLGameplayTags::Data_Stat_Defense },
-			{ URLAttributeSet::GetDamageReductionAttribute(), RLGameplayTags::Data_Stat_DamageReduction }
+			{ URLAttributeSet::GetDamageReductionAttribute(), RLGameplayTags::Data_Stat_DamageReduction },
+			{ URLAttributeSet::GetFireDamageBonusAttribute(), RLGameplayTags::Data_Stat_FireDamageBonus },
+			{ URLAttributeSet::GetIceDamageBonusAttribute(), RLGameplayTags::Data_Stat_IceDamageBonus },
+			{ URLAttributeSet::GetLightningDamageBonusAttribute(), RLGameplayTags::Data_Stat_LightningDamageBonus },
+			{ URLAttributeSet::GetFireEnhancementAttribute(), RLGameplayTags::Data_Stat_FireEnhancement },
+			{ URLAttributeSet::GetIceEnhancementAttribute(), RLGameplayTags::Data_Stat_IceEnhancement },
+			{ URLAttributeSet::GetLightningEnhancementAttribute(), RLGameplayTags::Data_Stat_LightningEnhancement }
 		};
 		return Channels;
 	}

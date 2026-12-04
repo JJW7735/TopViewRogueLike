@@ -66,6 +66,24 @@ struct FRLStatSaveData
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Stats")
 	float DamageReduction = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Stats")
+	float FireDamageBonus = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Stats")
+	float IceDamageBonus = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Stats")
+	float LightningDamageBonus = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Stats")
+	float FireEnhancement = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Stats")
+	float IceEnhancement = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Save|Stats")
+	float LightningEnhancement = 0.0f;
 };
 
 /**

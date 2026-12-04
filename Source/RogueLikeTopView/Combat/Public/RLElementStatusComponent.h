@@ -148,6 +148,7 @@ private:
 
 	// 냉기 런타임 상태
 	int32 ChillStacks = 0;
+	TWeakObjectPtr<AActor> LastIceCauser;
 	FActiveGameplayEffectHandle ChillSlowEffectHandle;
 	FTimerHandle ChillExpireTimerHandle;
 };
