@@ -41,7 +41,7 @@ public:
 	void CloseShop();
 
 	/** 이 상점 UI를 연 상점 액터 등록 (닫힐 때 상호작용 안내 숨김 해제용). 테스트용 직접 오픈은 nullptr 그대로 */
-	void SetOwningStation(class ARLShopStation* InStation) { OwningStation = InStation; }
+	void SetOwningStation(class ARLShopStation* InStation);
 
 	/**
 	 * 특정 슬롯(0, 1, 2, 3)의 상품을 구매합니다.

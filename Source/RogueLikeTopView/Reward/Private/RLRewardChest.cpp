@@ -1,4 +1,4 @@
-#include "RLRewardChest.h"
+﻿#include "RLRewardChest.h"
 #include "RLRewardSubsystem.h"
 #include "RLRewardSelectWidget.h"
 #include "RLCharacter.h"
@@ -147,6 +147,13 @@ void ARLRewardChest::OnOverlapEnd(UPrimitiveComponent* OverlappedComp, AActor* O
 
 void ARLRewardChest::OpenChest(ARLCharacter* Interactor)
 {
+	// 아직 고르지 않은 레벨업 보상 카드가 남아 있으면 상자를 열지 않고 안내만 표시
+	if (!bIsOpen && Interactor && Interactor->GetPendingLevelUpRewardCount() > 0)
+	{
+		Interactor->OnInteractPromptChanged(true, NSLOCTEXT("RLRewardChest", "NeedRewardFirst", "먼저 보상을 선택하세요"));
+		return;
+	}
+
 	if (bIsOpen || !Interactor)
 	{
 		return;

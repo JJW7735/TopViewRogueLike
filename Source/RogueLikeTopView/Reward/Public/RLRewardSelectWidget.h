@@ -38,6 +38,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Reward")
 	void CloseWidget();
 
+	/** 상점이 열려 있는 동안 이 카드 UI를 숨기거나(true) 원래 표시 상태로 되돌린다(false). 카드 데이터/대기 횟수는 그대로 유지 */
+	void SetHiddenByShop(bool bHidden);
+
+	/** 화면에 떠 있는 레벨업 보상 카드 UI를 전부 숨기거나 다시 표시 (상점 열기/닫기 시점에서 호출) */
+	static void SetLevelUpWidgetsHiddenByShop(const UObject* WorldContextObject, bool bHidden);
+
 	/** 카드 테두리/강조 색 반환 (증강 카드면 전용 에메랄드 시안, 일반 카드면 희귀도 색) */
 	UFUNCTION(BlueprintPure, Category = "Reward")
 	static FLinearColor GetRewardBorderColor(const FRLRewardData& Reward) { return Reward.GetRarityColor(); }
@@ -63,6 +69,10 @@ public:
 protected:
 	/** InitializeWidget에서 이 위젯이 직접 게임을 일시정지시켰는지 여부 (CloseWidget에서 본인이 멈춘 경우에만 해제) */
 	bool bPausedGameOnOpen = false;
+
+	/** 상점 때문에 숨겨진 상태인지, 숨기기 전 표시 상태 (다시 보일 때 복원용) */
+	bool bHiddenByShop = false;
+	ESlateVisibility VisibilityBeforeShopHide = ESlateVisibility::Visible;
 
 	/**
 	 * 카드 아이콘(TSoftObjectPtr)을 미리 로드해 붙잡아 두는 하드 레퍼런스.

@@ -3,6 +3,7 @@
 #include "RLShopStation.h"
 #include "RLCharacter.h"
 #include "RLInventoryComponent.h"
+#include "RLRewardSelectWidget.h"
 #include "Components/TextBlock.h"
 #include "Components/Button.h"
 #include "Components/Border.h"
@@ -129,6 +130,11 @@ void URLShopWidget::CloseShop()
 	RemoveFromParent();
 }
 
+void URLShopWidget::SetOwningStation(ARLShopStation* InStation)
+{
+	OwningStation = InStation;
+}
+
 void URLShopWidget::NotifyStationClosed()
 {
 	ARLShopStation* Station = OwningStation.Get();
@@ -137,6 +143,9 @@ void URLShopWidget::NotifyStationClosed()
 	{
 		Station->SetInteractPromptSuppressed(false);
 	}
+
+	// 상점이 열려 있는 동안 숨겨 둔(또는 숨긴 채 새로 생긴) 레벨업 보상 카드 다시 표시
+	URLRewardSelectWidget::SetLevelUpWidgetsHiddenByShop(this, false);
 }
 
 void URLShopWidget::RestorePlayerInput()

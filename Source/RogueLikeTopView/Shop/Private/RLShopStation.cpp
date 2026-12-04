@@ -1,6 +1,7 @@
 ﻿#include "RLShopStation.h"
 #include "RLShopWidget.h"
 #include "RLCharacter.h"
+#include "RLRewardSelectWidget.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/WidgetComponent.h"
@@ -151,6 +152,9 @@ void ARLShopStation::Interact_Implementation(ARLCharacter* Interactor)
 
 	// 상점 UI가 떠 있는 동안 "[F] 거래하기" 안내 숨김
 	SetInteractPromptSuppressed(true);
+
+	// 상점이 떠 있는 동안 레벨업 보상 카드 숨김 (닫힐 때 RLShopWidget::NotifyStationClosed에서 다시 표시)
+	URLRewardSelectWidget::SetLevelUpWidgetsHiddenByShop(this, true);
 
 	OnStationUsed(Interactor);
 }

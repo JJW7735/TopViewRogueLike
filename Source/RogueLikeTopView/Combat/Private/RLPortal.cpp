@@ -1,4 +1,4 @@
-#include "RLPortal.h"
+﻿#include "RLPortal.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -219,6 +219,14 @@ void ARLPortal::ActivatePortal(ARLCharacter* PlayerChar)
     // (IA_Interact가 Trigger When Paused로 바뀌면서, 메뉴가 열려 있어도 F 입력이 여기까지 도달할 수 있게 됨)
     if (UGameplayStatics::IsGamePaused(GetWorld()))
     {
+        return;
+    }
+
+    // 아직 고르지 않은 레벨업 보상 카드가 남아 있으면 이동하지 않고 안내만 표시
+    // (충돌을 끄기 전에 막아야 포탈이 계속 사용 가능한 상태로 남음)
+    if (PlayerChar->GetPendingLevelUpRewardCount() > 0)
+    {
+        PlayerChar->OnInteractPromptChanged(true, NSLOCTEXT("RLPortal", "NeedRewardFirst", "먼저 보상을 선택하세요"));
         return;
     }
 

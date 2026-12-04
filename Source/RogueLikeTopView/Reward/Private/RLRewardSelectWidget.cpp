@@ -5,6 +5,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/Texture2D.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "RLShopWidget.h"
 
 void URLRewardSelectWidget::InitializeWidget(ARLCharacter* InPlayer, const TArray<FRLRewardData>& InRewards, ARLRewardChest* InSourceChest, ERLRewardTriggerSource InTriggerSource)
 {
@@ -20,8 +22,21 @@ void URLRewardSelectWidget::InitializeWidget(ARLCharacter* InPlayer, const TArra
 		UGameplayStatics::SetGamePaused(this, true);
 	}
 
+	// 상점이 열려 있는 동안 생긴 레벨업 카드는 숨긴 채로 만들고(상점 닫힐 때 표시), 상점 입력 포커스를 빼앗지 않는다
+	bool bOpenedBehindShop = false;
+	if (TriggerSource == ERLRewardTriggerSource::LevelUp)
+	{
+		TArray<UUserWidget*> OpenShops;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, OpenShops, URLShopWidget::StaticClass(), true);
+		if (OpenShops.Num() > 0)
+		{
+			SetHiddenByShop(true);
+			bOpenedBehindShop = true;
+		}
+	}
+
 	// 마우스 커서 활성화 및 UI 입력 모드 설정
-	if (TargetPlayer.IsValid())
+	if (TargetPlayer.IsValid() && !bOpenedBehindShop)
 	{
 		if (APlayerController* PC = Cast<APlayerController>(TargetPlayer->GetController()))
 		{
@@ -104,4 +119,37 @@ void URLRewardSelectWidget::CloseWidget()
 	}
 
 	RemoveFromParent();
+}
+
+void URLRewardSelectWidget::SetHiddenByShop(bool bHidden)
+{
+	if (bHidden == bHiddenByShop)
+	{
+		return;
+	}
+
+	bHiddenByShop = bHidden;
+	if (bHidden)
+	{
+		VisibilityBeforeShopHide = GetVisibility();
+		SetVisibility(ESlateVisibility::Collapsed);
+	}
+	else
+	{
+		SetVisibility(VisibilityBeforeShopHide);
+	}
+}
+
+void URLRewardSelectWidget::SetLevelUpWidgetsHiddenByShop(const UObject* WorldContextObject, bool bHidden)
+{
+	TArray<UUserWidget*> Found;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(WorldContextObject, Found, URLRewardSelectWidget::StaticClass(), true);
+	for (UUserWidget* Widget : Found)
+	{
+		URLRewardSelectWidget* RewardWidget = Cast<URLRewardSelectWidget>(Widget);
+		if (RewardWidget && RewardWidget->TriggerSource == ERLRewardTriggerSource::LevelUp)
+		{
+			RewardWidget->SetHiddenByShop(bHidden);
+		}
+	}
 }
