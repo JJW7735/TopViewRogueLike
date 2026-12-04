@@ -51,7 +51,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
 	FText InteractPromptText;
 
+	/**
+	 * 머리 위 상호작용 안내(BP의 WidgetComp_InteractPrompt) 숨김/복원.
+	 * 상점 UI가 열리면 true로 숨기고, 닫히면 false로 해제한다. 해제 시 플레이어가 아직 범위 안일 때만 다시 표시.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Shop|Station")
+	void SetInteractPromptSuppressed(bool bSuppressed);
+
 protected:
+	/** 상호작용 안내 위젯 컴포넌트 이름 (BP_ShopStation에서 추가한 컴포넌트 변수명) */
+	UPROPERTY(EditDefaultsOnly, Category = "Interaction")
+	FName InteractPromptComponentName = TEXT("WidgetComp_InteractPrompt");
+
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 

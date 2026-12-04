@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
@@ -39,6 +39,9 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Shop|UI")
 	void CloseShop();
+
+	/** 이 상점 UI를 연 상점 액터 등록 (닫힐 때 상호작용 안내 숨김 해제용). 테스트용 직접 오픈은 nullptr 그대로 */
+	void SetOwningStation(class ARLShopStation* InStation) { OwningStation = InStation; }
 
 	/**
 	 * 특정 슬롯(0, 1, 2, 3)의 상품을 구매합니다.
@@ -201,4 +204,10 @@ private:
 	UFUNCTION() void OnCard4Clicked() { BuyItem(3); }
 
 	void RestorePlayerInput();
+
+	/** 상점 액터에 UI가 닫혔음을 알려 "[F] 거래하기" 안내를 복원 (CloseShop/NativeDestruct 양쪽에서 호출, 1회만 동작) */
+	void NotifyStationClosed();
+
+	UPROPERTY()
+	TWeakObjectPtr<class ARLShopStation> OwningStation;
 };

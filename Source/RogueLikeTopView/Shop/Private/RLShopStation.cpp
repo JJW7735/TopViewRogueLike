@@ -3,6 +3,7 @@
 #include "RLCharacter.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/WidgetComponent.h"
 #include "Blueprint/UserWidget.h"
 #include "GameFramework/PlayerController.h"
 
@@ -23,7 +24,7 @@ ARLShopStation::ARLShopStation()
 	InteractionSphere->SetCollisionProfileName(TEXT("OverlapAllDynamic"));
 	InteractionSphere->SetGenerateOverlapEvents(true);
 
-	InteractPromptText = NSLOCTEXT("RLShop", "StationPrompt", "F키 눌러 상점 열기");
+	InteractPromptText = NSLOCTEXT("RLShop", "StationPrompt", "[F] 상점 열기");
 }
 
 void ARLShopStation::BeginPlay()
@@ -144,8 +145,26 @@ void ARLShopStation::Interact_Implementation(ARLCharacter* Interactor)
 	}
 
 	Widget->AddToViewport(50);
+	Widget->SetOwningStation(this); // 닫힐 때(F키 토글/나가기 버튼 모두) 위젯이 안내 숨김을 해제하도록 연결
 	Widget->OpenShop(Interactor);
 	ActiveWidget = Widget;
 
+	// 상점 UI가 떠 있는 동안 "[F] 거래하기" 안내 숨김
+	SetInteractPromptSuppressed(true);
+
 	OnStationUsed(Interactor);
+}
+
+void ARLShopStation::SetInteractPromptSuppressed(bool bSuppressed)
+{
+	TArray<UWidgetComponent*> WidgetComps;
+	GetComponents<UWidgetComponent>(WidgetComps);
+	for (UWidgetComponent* Comp : WidgetComps)
+	{
+		// 같은 액터의 말풍선(BubbleWidget) 등 다른 위젯 컴포넌트는 건드리지 않음
+		if (Comp && Comp->GetFName() == InteractPromptComponentName)
+		{
+			Comp->SetVisibility(!bSuppressed && CurrentOverlappedPlayer.IsValid());
+		}
+	}
 }

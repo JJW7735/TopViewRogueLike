@@ -23,7 +23,7 @@ ARLMetaUpgradeStation::ARLMetaUpgradeStation()
 	InteractionSphere->SetCollisionProfileName(TEXT("OverlapAllDynamic"));
 	InteractionSphere->SetGenerateOverlapEvents(true);
 
-	InteractPromptText = NSLOCTEXT("RLMeta", "StationPrompt", "F를 눌러 영구 강화");
+	InteractPromptText = NSLOCTEXT("RLMeta", "StationPrompt", "[F] 영구 강화");
 }
 
 void ARLMetaUpgradeStation::BeginPlay()

@@ -56,7 +56,7 @@ void URLMetaUpgradeRowWidget::SetUpgradeInfo(const FRLMetaUpgradeInfo& InInfo)
 	if (Txt_UpgradeLabel)
 	{
 		Txt_UpgradeLabel->SetText(InInfo.bIsMaxLevel
-			? NSLOCTEXT("RLMeta", "RowMax", "MAX")
+			? NSLOCTEXT("RLMeta", "RowMax", "최대")
 			: NSLOCTEXT("RLMeta", "RowUpgrade", "강화"));
 	}
 

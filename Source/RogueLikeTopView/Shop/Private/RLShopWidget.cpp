@@ -1,5 +1,6 @@
 ﻿#include "RLShopWidget.h"
 #include "RLShopSubsystem.h"
+#include "RLShopStation.h"
 #include "RLCharacter.h"
 #include "RLInventoryComponent.h"
 #include "Components/TextBlock.h"
@@ -79,6 +80,7 @@ void URLShopWidget::NativeConstruct()
 void URLShopWidget::NativeDestruct()
 {
 	RestorePlayerInput();
+	NotifyStationClosed();
 	Super::NativeDestruct();
 }
 
@@ -122,8 +124,19 @@ void URLShopWidget::OpenShop(ARLCharacter* InPlayer)
 void URLShopWidget::CloseShop()
 {
 	RestorePlayerInput();
+	NotifyStationClosed();
 	BP_OnShopClosed();
 	RemoveFromParent();
+}
+
+void URLShopWidget::NotifyStationClosed()
+{
+	ARLShopStation* Station = OwningStation.Get();
+	OwningStation.Reset();
+	if (IsValid(Station))
+	{
+		Station->SetInteractPromptSuppressed(false);
+	}
 }
 
 void URLShopWidget::RestorePlayerInput()
@@ -248,7 +261,7 @@ void URLShopWidget::UpdateSlotUIElements(int32 SlotIndex, const FRLShopItem& Ite
 		if (Item.bIsSoldOut)
 		{
 			TxtPrice->SetText(NSLOCTEXT("RLShop", "SoldOut", "품절"));
-			TxtPrice->SetColorAndOpacity(FSlateColor(FLinearColor(0.5f, 0.5f, 0.5f, 1.0f)));
+			TxtPrice->SetColorAndOpacity(FSlateColor(FLinearColor(0.37626f, 0.32778f, 0.26225f, 1.0f))); // bone-dim (#a59b8c)
 		}
 		else
 		{
@@ -267,7 +280,7 @@ void URLShopWidget::UpdateSlotUIElements(int32 SlotIndex, const FRLShopItem& Ite
 			}
 			else
 			{
-				TxtPrice->SetColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.3f, 0.3f, 1.0f)));  // Red (부족)
+				TxtPrice->SetColorAndOpacity(FSlateColor(FLinearColor(0.74540f, 0.08438f, 0.11193f, 1.0f))); // 밝은 blood (#e0525e, 골드 부족)
 			}
 		}
 	}
