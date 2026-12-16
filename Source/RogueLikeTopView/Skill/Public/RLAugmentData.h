@@ -44,6 +44,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Augment|Basic", meta = (ClampMin = "0.01"))
 	float SelectionWeight = 1.0f;
 
+	/** 시너지 태그 (Synergy.*). 카드로 뽑힐 때 FRLRewardData::SynergyTag로 복사되어 개수에 포함됩니다. (스킬 피해 속성인 ElementOverride와는 별개) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Augment|Basic", meta = (Categories = "Synergy"))
+	FGameplayTag SynergyTag;
+
 	/**
 	 * 다른 스킬 슬롯에도 같은 증강이 다시 등장할 수 있는지 여부.
 	 * true이거나 ElementOverride가 설정된 속성 부여 증강은 이미 고른 뒤에도 다른 빈 슬롯 후보로 다시 등장합니다.

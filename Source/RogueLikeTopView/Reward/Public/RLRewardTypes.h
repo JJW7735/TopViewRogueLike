@@ -1,6 +1,7 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 #include "RLSkillData.h"
 #include "RLRewardTypes.generated.h"
 
@@ -92,6 +93,11 @@ struct FRLRewardData
 	// 희귀도 등급
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reward")
 	ERLRewardRarity Rarity = ERLRewardRarity::Common;
+
+	// ★ 시너지 태그 (Synergy.*). 이번 런에 고른 카드 개수를 태그별로 셀 때 사용.
+	// 상점 축복은 세지 않으므로 DA_Blessing_*에서는 반드시 비워둘 것.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reward", meta = (Categories = "Synergy"))
+	FGameplayTag SynergyTag;
 
 	// 이 카드가 제공하는 스탯 보너스 목록 (단일 또는 복합 효과)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reward")

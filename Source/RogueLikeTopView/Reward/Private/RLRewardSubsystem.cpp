@@ -5,6 +5,7 @@
 #include "RLSkillComponent.h"
 #include "RLAugmentData.h"
 #include "RLGameplayTags.h"
+#include "RogueLikeTopView.h"
 #include "RLRewardDataAsset.h"
 #include "RLItemPoolDataAsset.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -466,6 +467,7 @@ TArray<FRLRewardData> URLRewardSubsystem::RollAugments(ARLCharacter* Character, 
 		Card.SelectionWeight = Chosen.Augment->SelectionWeight;
 		Card.Augment = Chosen.Augment;
 		Card.AugmentSlot = ChosenSlot;
+		Card.SynergyTag = Chosen.Augment->SynergyTag;
 
 		if (Chosen.Augment->Icon)
 		{
@@ -563,7 +565,8 @@ bool URLRewardSubsystem::ApplyReward(ARLCharacter* TargetCharacter, const FRLRew
 
 bool URLRewardSubsystem::IsPersistentReward(const FRLRewardData& Reward)
 {
-	if (Reward.IsAugmentReward())
+	// 시너지 태그가 있으면 회복만 주는 카드(응급 치료)도 개수에 포함해야 하므로 기록한다.
+	if (Reward.IsAugmentReward() || Reward.SynergyTag.IsValid())
 	{
 		return true;
 	}
@@ -620,7 +623,68 @@ void URLRewardSubsystem::RecordAcquiredReward(const FRLRewardData& Reward)
 		NewEntry.Count = 1;
 	}
 
+	LogSynergyCounts(TEXT("획득"));
 	OnAcquiredRewardsChanged.Broadcast();
+}
+
+int32 URLRewardSubsystem::GetSynergyCount(FGameplayTag SynergyTag) const
+{
+	if (!SynergyTag.IsValid())
+	{
+		return 0;
+	}
+
+	int32 Total = 0;
+	for (const FRLAcquiredReward& Entry : AcquiredRewards)
+	{
+		if (Entry.Reward.SynergyTag == SynergyTag)
+		{
+			Total += Entry.Count;
+		}
+	}
+	return Total;
+}
+
+void URLRewardSubsystem::FillMissingSynergyTag(FRLRewardData& Reward) const
+{
+	if (Reward.SynergyTag.IsValid())
+	{
+		return;
+	}
+
+	if (Reward.IsAugmentReward())
+	{
+		if (const URLAugmentData* LoadedAugment = Reward.Augment.LoadSynchronous())
+		{
+			Reward.SynergyTag = LoadedAugment->SynergyTag;
+		}
+		return;
+	}
+
+	if (Reward.RewardID.IsNone())
+	{
+		return;
+	}
+
+	const FRLRewardData* PoolCard = RewardPool.FindByPredicate([&Reward](const FRLRewardData& Card)
+	{
+		return Card.RewardID == Reward.RewardID;
+	});
+	if (PoolCard)
+	{
+		Reward.SynergyTag = PoolCard->SynergyTag;
+	}
+}
+
+void URLRewardSubsystem::LogSynergyCounts(const TCHAR* Context) const
+{
+	UE_LOG(LogRogueLikeTopView, Log, TEXT("[Synergy] %s: 화염 %d / 냉기 %d / 번개 %d / 무력 %d / 비전 %d / 수호 %d"), Context,
+		GetSynergyCount(RLGameplayTags::Synergy_Fire),
+		GetSynergyCount(RLGameplayTags::Synergy_Ice),
+		GetSynergyCount(RLGameplayTags::Synergy_Lightning),
+		GetSynergyCount(RLGameplayTags::Synergy_Might),
+		GetSynergyCount(RLGameplayTags::Synergy_Arcane),
+		GetSynergyCount(RLGameplayTags::Synergy_Guard));
 }
 
 void URLRewardSubsystem::ResetAcquiredRewards()
@@ -637,6 +701,12 @@ void URLRewardSubsystem::ResetAcquiredRewards()
 void URLRewardSubsystem::RestoreAcquiredRewards(const TArray<FRLAcquiredReward>& InRewards)
 {
 	AcquiredRewards = InRewards;
+	for (FRLAcquiredReward& Entry : AcquiredRewards)
+	{
+		FillMissingSynergyTag(Entry.Reward);
+	}
+
+	LogSynergyCounts(TEXT("복원"));
 	OnAcquiredRewardsChanged.Broadcast();
 }
 
@@ -653,6 +723,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "SharpBlade", "날카로운 칼날");
 		R.Description = NSLOCTEXT("RLReward", "SharpBlade_Desc", "공격력이 5 증가합니다.");
 		R.Rarity = ERLRewardRarity::Common;
+		R.SynergyTag = RLGameplayTags::Synergy_Might;
 		R.StatBonuses.Add({ ERLTargetStat::AttackPower, 5.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_DeepCut.T_DeepCut")));
 		RewardPool.Add(R);
@@ -663,6 +734,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "MagicSpark", "마력의 불꽃");
 		R.Description = NSLOCTEXT("RLReward", "MagicSpark_Desc", "주문력이 5 증가합니다.");
 		R.Rarity = ERLRewardRarity::Common;
+		R.SynergyTag = RLGameplayTags::Synergy_Arcane;
 		R.StatBonuses.Add({ ERLTargetStat::AbilityPower, 5.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_StormAttack.T_StormAttack")));
 		RewardPool.Add(R);
@@ -673,6 +745,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "PreciseAim", "정밀한 조준");
 		R.Description = NSLOCTEXT("RLReward", "PreciseAim_Desc", "치명타 확률이 5% 증가합니다.");
 		R.Rarity = ERLRewardRarity::Common;
+		R.SynergyTag = RLGameplayTags::Synergy_Might;
 		R.StatBonuses.Add({ ERLTargetStat::CritChance, 5.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_PiercingAttack.T_PiercingAttack")));
 		RewardPool.Add(R);
@@ -683,6 +756,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "ToughHide", "단단한 가죽");
 		R.Description = NSLOCTEXT("RLReward", "ToughHide_Desc", "방어력이 5 증가합니다.");
 		R.Rarity = ERLRewardRarity::Common;
+		R.SynergyTag = RLGameplayTags::Synergy_Guard;
 		R.StatBonuses.Add({ ERLTargetStat::Defense, 5.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_EnergyRecharge.T_EnergyRecharge")));
 		RewardPool.Add(R);
@@ -693,6 +767,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "FirstAid", "응급 치료");
 		R.Description = NSLOCTEXT("RLReward", "FirstAid_Desc", "최대 체력의 30%를 즉시 회복합니다.");
 		R.Rarity = ERLRewardRarity::Common;
+		R.SynergyTag = RLGameplayTags::Synergy_Guard;
 		R.StatBonuses.Add({ ERLTargetStat::HealPercent, 30.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_Regeneration.T_Regeneration")));
 		RewardPool.Add(R);
@@ -703,6 +778,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "LightSteps", "가벼운 발걸음");
 		R.Description = NSLOCTEXT("RLReward", "LightSteps_Desc", "이동 속도가 40 증가합니다.");
 		R.Rarity = ERLRewardRarity::Common;
+		R.SynergyTag = RLGameplayTags::Synergy_Arcane;
 		R.StatBonuses.Add({ ERLTargetStat::MoveSpeed, 40.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_Evade.T_Evade")));
 		RewardPool.Add(R);
@@ -717,6 +793,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "GiantsMight", "거인의 완력");
 		R.Description = NSLOCTEXT("RLReward", "GiantsMight_Desc", "공격력이 15 증가합니다.");
 		R.Rarity = ERLRewardRarity::Rare;
+		R.SynergyTag = RLGameplayTags::Synergy_Might;
 		R.StatBonuses.Add({ ERLTargetStat::AttackPower, 15.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_FuryAttack.T_FuryAttack")));
 		RewardPool.Add(R);
@@ -727,6 +804,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "ArcaneWisdom", "비전 지혜");
 		R.Description = NSLOCTEXT("RLReward", "ArcaneWisdom_Desc", "주문력이 15 증가합니다.");
 		R.Rarity = ERLRewardRarity::Rare;
+		R.SynergyTag = RLGameplayTags::Synergy_Arcane;
 		R.StatBonuses.Add({ ERLTargetStat::AbilityPower, 15.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_StormAttack.T_StormAttack")));
 		RewardPool.Add(R);
@@ -737,6 +815,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "DeadlyStrike", "치명적인 일격");
 		R.Description = NSLOCTEXT("RLReward", "DeadlyStrike_Desc", "치명타 피해가 25% 증가합니다.");
 		R.Rarity = ERLRewardRarity::Rare;
+		R.SynergyTag = RLGameplayTags::Synergy_Might;
 		R.StatBonuses.Add({ ERLTargetStat::CritDamageMultiplier, 0.25f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_CursedCut.T_CursedCut")));
 		RewardPool.Add(R);
@@ -747,6 +826,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "IronPlate", "강철 갑주");
 		R.Description = NSLOCTEXT("RLReward", "IronPlate_Desc", "방어력이 15 증가합니다.");
 		R.Rarity = ERLRewardRarity::Rare;
+		R.SynergyTag = RLGameplayTags::Synergy_Guard;
 		R.StatBonuses.Add({ ERLTargetStat::Defense, 15.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_EnergyRecharge.T_EnergyRecharge")));
 		RewardPool.Add(R);
@@ -757,6 +837,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "VitalityElixir", "활력의 비약");
 		R.Description = NSLOCTEXT("RLReward", "VitalityElixir_Desc", "최대 체력이 40 증가하고 즉시 회복됩니다.");
 		R.Rarity = ERLRewardRarity::Rare;
+		R.SynergyTag = RLGameplayTags::Synergy_Guard;
 		R.StatBonuses.Add({ ERLTargetStat::MaxHealth, 40.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_Regeneration.T_Regeneration")));
 		RewardPool.Add(R);
@@ -767,6 +848,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "BerserkerRage", "광전사의 분노");
 		R.Description = NSLOCTEXT("RLReward", "BerserkerRage_Desc", "공격 속도가 20% 증가합니다.");
 		R.Rarity = ERLRewardRarity::Rare;
+		R.SynergyTag = RLGameplayTags::Synergy_Might;
 		R.StatBonuses.Add({ ERLTargetStat::AttackSpeed, 0.20f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_Berserk.T_Berserk")));
 		RewardPool.Add(R);
@@ -781,6 +863,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "EssenceOfValor", "용기의 정수");
 		R.Description = NSLOCTEXT("RLReward", "EssenceOfValor_Desc", "공격력 +25, 치명타 확률 +10%가 증가합니다.");
 		R.Rarity = ERLRewardRarity::Epic;
+		R.SynergyTag = RLGameplayTags::Synergy_Might;
 		R.StatBonuses.Add({ ERLTargetStat::AttackPower, 25.0f });
 		R.StatBonuses.Add({ ERLTargetStat::CritChance, 10.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_UltimatePower.T_UltimatePower")));
@@ -792,6 +875,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "SwordmasterSecret", "검성의 비기");
 		R.Description = NSLOCTEXT("RLReward", "SwordmasterSecret_Desc", "공격력 +30, 공격 속도 +15%가 증가합니다.");
 		R.Rarity = ERLRewardRarity::Epic;
+		R.SynergyTag = RLGameplayTags::Synergy_Might;
 		R.StatBonuses.Add({ ERLTargetStat::AttackPower, 30.0f });
 		R.StatBonuses.Add({ ERLTargetStat::AttackSpeed, 0.15f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_FuryAttack.T_FuryAttack")));
@@ -803,6 +887,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "PinnacleOfSorcery", "마도학의 극의");
 		R.Description = NSLOCTEXT("RLReward", "PinnacleOfSorcery_Desc", "주문력 +30, 공격 속도 +15%가 증가합니다.");
 		R.Rarity = ERLRewardRarity::Epic;
+		R.SynergyTag = RLGameplayTags::Synergy_Arcane;
 		R.StatBonuses.Add({ ERLTargetStat::AbilityPower, 30.0f });
 		R.StatBonuses.Add({ ERLTargetStat::AttackSpeed, 0.15f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_StormAttack.T_StormAttack")));
@@ -814,6 +899,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "ArcaneGrimoire", "비전 학자의 비전서");
 		R.Description = NSLOCTEXT("RLReward", "ArcaneGrimoire_Desc", "주문력 +28, 치명타 확률 +10%가 증가합니다.");
 		R.Rarity = ERLRewardRarity::Epic;
+		R.SynergyTag = RLGameplayTags::Synergy_Arcane;
 		R.StatBonuses.Add({ ERLTargetStat::AbilityPower, 28.0f });
 		R.StatBonuses.Add({ ERLTargetStat::CritChance, 10.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_CursedFury.T_CursedFury")));
@@ -825,6 +911,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "IndomitableWill", "불굴의 의지");
 		R.Description = NSLOCTEXT("RLReward", "IndomitableWill_Desc", "방어력 +20, 피해 감소율 +6%가 증가합니다.");
 		R.Rarity = ERLRewardRarity::Epic;
+		R.SynergyTag = RLGameplayTags::Synergy_Guard;
 		R.StatBonuses.Add({ ERLTargetStat::Defense, 20.0f });
 		R.StatBonuses.Add({ ERLTargetStat::DamageReduction, 6.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_EnergyRecharge.T_EnergyRecharge")));
@@ -836,6 +923,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "ColossusHeart", "거신의 심장");
 		R.Description = NSLOCTEXT("RLReward", "ColossusHeart_Desc", "최대 체력이 80 증가하고 완전 회복됩니다.");
 		R.Rarity = ERLRewardRarity::Epic;
+		R.SynergyTag = RLGameplayTags::Synergy_Guard;
 		R.StatBonuses.Add({ ERLTargetStat::MaxHealth, 80.0f });
 		R.StatBonuses.Add({ ERLTargetStat::HealPercent, 100.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_Regeneration.T_Regeneration")));
@@ -851,6 +939,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "GodslayerBlade", "신살자의 검");
 		R.Description = NSLOCTEXT("RLReward", "GodslayerBlade_Desc", "공격력 +50, 치명타 확률 +15%, 치명타 피해 +50%가 대폭 증가합니다!");
 		R.Rarity = ERLRewardRarity::Legendary;
+		R.SynergyTag = RLGameplayTags::Synergy_Might;
 		R.StatBonuses.Add({ ERLTargetStat::AttackPower, 50.0f });
 		R.StatBonuses.Add({ ERLTargetStat::CritChance, 15.0f });
 		R.StatBonuses.Add({ ERLTargetStat::CritDamageMultiplier, 0.50f });
@@ -863,6 +952,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "AkashicRecords", "아카식 레코드");
 		R.Description = NSLOCTEXT("RLReward", "AkashicRecords_Desc", "주문력 +50, 치명타 확률 +15%, 치명타 피해 +50%가 대폭 증가합니다!");
 		R.Rarity = ERLRewardRarity::Legendary;
+		R.SynergyTag = RLGameplayTags::Synergy_Arcane;
 		R.StatBonuses.Add({ ERLTargetStat::AbilityPower, 50.0f });
 		R.StatBonuses.Add({ ERLTargetStat::CritChance, 15.0f });
 		R.StatBonuses.Add({ ERLTargetStat::CritDamageMultiplier, 0.50f });
@@ -875,6 +965,7 @@ void URLRewardSubsystem::BuildDefaultRewardPool()
 		R.RewardName = NSLOCTEXT("RLReward", "PhoenixFeather", "불사조의 깃털");
 		R.Description = NSLOCTEXT("RLReward", "PhoenixFeather_Desc", "최대 체력 +120, 완전 회복, 피해 감소율 +12%의 궁극의 가호를 받습니다!");
 		R.Rarity = ERLRewardRarity::Legendary;
+		R.SynergyTag = RLGameplayTags::Synergy_Guard;
 		R.StatBonuses.Add({ ERLTargetStat::MaxHealth, 120.0f });
 		R.StatBonuses.Add({ ERLTargetStat::HealPercent, 100.0f });
 		R.StatBonuses.Add({ ERLTargetStat::DamageReduction, 12.0f });
@@ -906,6 +997,7 @@ void URLRewardSubsystem::EnsureDefaultElementRewards()
 		R.RewardName = NSLOCTEXT("RLReward", "Element_FireDamage", "화염의 축복");
 		R.Description = NSLOCTEXT("RLReward", "Element_FireDamage_Desc", "화염 속성 피해가 15% 증가합니다.");
 		R.Rarity = ERLRewardRarity::Rare;
+		R.SynergyTag = RLGameplayTags::Synergy_Fire;
 		R.StatBonuses.Add({ ERLTargetStat::FireDamageBonus, 15.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_StrokeOfAnger.T_StrokeOfAnger")));
 		AddIfMissing(R);
@@ -916,6 +1008,7 @@ void URLRewardSubsystem::EnsureDefaultElementRewards()
 		R.RewardName = NSLOCTEXT("RLReward", "Element_IceDamage", "서리의 축복");
 		R.Description = NSLOCTEXT("RLReward", "Element_IceDamage_Desc", "냉기 속성 피해가 15% 증가합니다.");
 		R.Rarity = ERLRewardRarity::Rare;
+		R.SynergyTag = RLGameplayTags::Synergy_Ice;
 		R.StatBonuses.Add({ ERLTargetStat::IceDamageBonus, 15.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_EnergyRecharge.T_EnergyRecharge")));
 		AddIfMissing(R);
@@ -926,6 +1019,7 @@ void URLRewardSubsystem::EnsureDefaultElementRewards()
 		R.RewardName = NSLOCTEXT("RLReward", "Element_LightningDamage", "뇌전의 축복");
 		R.Description = NSLOCTEXT("RLReward", "Element_LightningDamage_Desc", "번개 속성 피해가 15% 증가합니다.");
 		R.Rarity = ERLRewardRarity::Rare;
+		R.SynergyTag = RLGameplayTags::Synergy_Lightning;
 		R.StatBonuses.Add({ ERLTargetStat::LightningDamageBonus, 15.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_StormAttack.T_StormAttack")));
 		AddIfMissing(R);
@@ -940,6 +1034,7 @@ void URLRewardSubsystem::EnsureDefaultElementRewards()
 		R.RewardName = NSLOCTEXT("RLReward", "Element_FireEnhance", "업화의 각성");
 		R.Description = NSLOCTEXT("RLReward", "Element_FireEnhance_Desc", "화염 피해 +10%, 화상 및 화염 폭발 효과가 25% 강화됩니다.");
 		R.Rarity = ERLRewardRarity::Epic;
+		R.SynergyTag = RLGameplayTags::Synergy_Fire;
 		R.StatBonuses.Add({ ERLTargetStat::FireDamageBonus, 10.0f });
 		R.StatBonuses.Add({ ERLTargetStat::FireEnhancement, 25.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_VindictiveFury.T_VindictiveFury")));
@@ -951,6 +1046,7 @@ void URLRewardSubsystem::EnsureDefaultElementRewards()
 		R.RewardName = NSLOCTEXT("RLReward", "Element_IceEnhance", "혹한의 각성");
 		R.Description = NSLOCTEXT("RLReward", "Element_IceEnhance_Desc", "냉기 피해 +10%, 둔화 및 빙결 지속시간이 25% 강화됩니다.");
 		R.Rarity = ERLRewardRarity::Epic;
+		R.SynergyTag = RLGameplayTags::Synergy_Ice;
 		R.StatBonuses.Add({ ERLTargetStat::IceDamageBonus, 10.0f });
 		R.StatBonuses.Add({ ERLTargetStat::IceEnhancement, 25.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_CursedCut.T_CursedCut")));
@@ -962,6 +1058,7 @@ void URLRewardSubsystem::EnsureDefaultElementRewards()
 		R.RewardName = NSLOCTEXT("RLReward", "Element_LightningEnhance", "천둥의 각성");
 		R.Description = NSLOCTEXT("RLReward", "Element_LightningEnhance_Desc", "번개 피해 +10%, 번개 연쇄 대상 +1명 및 연쇄 피해 +10% 증가합니다.");
 		R.Rarity = ERLRewardRarity::Epic;
+		R.SynergyTag = RLGameplayTags::Synergy_Lightning;
 		R.StatBonuses.Add({ ERLTargetStat::LightningDamageBonus, 10.0f });
 		R.StatBonuses.Add({ ERLTargetStat::LightningEnhancement, 1.0f });
 		R.Icon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/KiroshoSkIconsPk0/Textures/T_UltimatePower.T_UltimatePower")));

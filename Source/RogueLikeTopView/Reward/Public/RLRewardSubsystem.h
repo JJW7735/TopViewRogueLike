@@ -86,7 +86,20 @@ public:
 	/** 세이브에서 읽은 획득 기록으로 교체합니다. (이어하기/스테이지 이동 시 URLSaveSubsystem이 호출) */
 	void RestoreAcquiredRewards(const TArray<FRLAcquiredReward>& InRewards);
 
-	/** 획득 기록에 남길 보상인지 (체력 회복처럼 일회성 효과만 있는 보상은 false) */
+	/**
+	 * 이번 런에 고른 카드/증강 중 해당 시너지 태그의 개수 (같은 카드를 여러 번 고르면 그만큼 모두 셈).
+	 * 상점 축복(태그 없음)과 캐릭터 기본 스킬 속성은 세지 않습니다.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Reward|Synergy", meta = (GameplayTagFilter = "Synergy"))
+	int32 GetSynergyCount(FGameplayTag SynergyTag) const;
+
+	/**
+	 * 시너지 태그가 생기기 전 세이브의 카드처럼 태그가 빈 보상에 태그를 채웁니다.
+	 * 증강은 증강 DA에서, 일반 카드는 보상 풀의 같은 RewardID에서 가져옵니다. (상점 축복은 풀에 없어 빈 채로 유지)
+	 */
+	void FillMissingSynergyTag(FRLRewardData& Reward) const;
+
+	/** 획득 기록에 남길 보상인지 (시너지 태그가 없고 체력 회복처럼 일회성 효과만 있는 보상은 false) */
 	UFUNCTION(BlueprintPure, Category = "Reward|History")
 	static bool IsPersistentReward(const FRLRewardData& Reward);
 
@@ -116,6 +129,9 @@ protected:
 	TArray<FRLAcquiredReward> AcquiredRewards;
 
 	void RecordAcquiredReward(const FRLRewardData& Reward);
+
+	/** 태그별 고른 개수를 로그로 남깁니다 (시너지 확인용). */
+	void LogSynergyCounts(const TCHAR* Context) const;
 
 	/** 기본 제공 보상 풀 구축 (DataAsset이 없어도 즉시 동작하도록 16+종의 풍부한 보상 탑재) */
 	void BuildDefaultRewardPool();

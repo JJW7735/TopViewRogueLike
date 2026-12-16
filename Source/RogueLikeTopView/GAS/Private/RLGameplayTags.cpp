@@ -67,6 +67,14 @@ namespace RLGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Element_Ice, "Skill.Element.Ice", "냉기 속성 (둔화 스택/빙결)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Element_Lightning, "Skill.Element.Lightning", "번개 속성 (연쇄 피해)");
 
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Synergy, "Synergy", "보상 카드/증강 시너지 상위 태그");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Synergy_Fire, "Synergy.Fire", "시너지: 화염");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Synergy_Ice, "Synergy.Ice", "시너지: 냉기");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Synergy_Lightning, "Synergy.Lightning", "시너지: 번개");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Synergy_Might, "Synergy.Might", "시너지: 무력 (공격력/치명타/공격 속도)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Synergy_Arcane, "Synergy.Arcane", "시너지: 비전 (주문력/쿨타임)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Synergy_Guard, "Synergy.Guard", "시너지: 수호 (체력/방어/회복/피해 감소)");
+
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Event_Cast, "Skill.Event.Cast", "스킬 이벤트: 시전 시작");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Event_Hit, "Skill.Event.Hit", "스킬 이벤트: 적중");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Event_DashEnd, "Skill.Event.DashEnd", "스킬 이벤트: 돌진 종료");
