@@ -9,6 +9,7 @@
 #include "NiagaraComponent.h"
 #include "Blueprint/UserWidget.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -147,6 +148,12 @@ void ARLRewardChest::OnOverlapEnd(UPrimitiveComponent* OverlappedComp, AActor* O
 
 void ARLRewardChest::OpenChest(ARLCharacter* Interactor)
 {
+	// 일시정지/모달 상태(IA_Interact의 Trigger When Paused로 호출될 수 있음)에서는 상자를 열지 않음
+	if (UGameplayStatics::IsGamePaused(this))
+	{
+		return;
+	}
+
 	// 아직 고르지 않은 레벨업 보상 카드가 남아 있으면 상자를 열지 않고 안내만 표시
 	if (!bIsOpen && Interactor && Interactor->GetPendingLevelUpRewardCount() > 0)
 	{

@@ -282,6 +282,12 @@ void ARLCharacter::BeginPlay()
 
 void ARLCharacter::ReceiveCustomDamage(const FRLDamageData& DamageData, const FHitResult& HitInfo)
 {
+    // 이미 사망한 대상에게는 피해/넉백/경직/타격 카운트를 적용하지 않습니다.
+    if (HealthComp && HealthComp->bIsDead)
+    {
+        return;
+    }
+
     // ★ 같은 팀이면 피해를 무시합니다 (아군 피해 방지).
     // 근접 박스 판정 / 장판 판정 / 투사체 판정이 전부 이 함수를 거쳐서 데미지를 넣기 때문에,
     // 여기 한 곳만 막아주면 세 가지 공격 방식 모두 한 번에 아군 피해가 방지됩니다.
@@ -295,7 +301,10 @@ void ARLCharacter::ReceiveCustomDamage(const FRLDamageData& DamageData, const FH
 
     if (IsInvulnerable() && !DamageData.bIgnoreInvincibility)
     {
-        GEngine->AddOnScreenDebugMessage(-1, 1.5f, FColor::Yellow, TEXT("Dodge / Invulnerable!"));
+        if (GEngine)
+        {
+            GEngine->AddOnScreenDebugMessage(-1, 1.5f, FColor::Yellow, TEXT("Dodge / Invulnerable!"));
+        }
         return;
     }
 
@@ -356,17 +365,20 @@ void ARLCharacter::ReceiveCustomDamage(const FRLDamageData& DamageData, const FH
     FString CauserName = DamageData.DamageCauser ? DamageData.DamageCauser->GetName() : TEXT("Environment");
     FString DefenseMsg = (ReducedAmount > 0.0f) ? FString::Printf(TEXT(" (방어 감쇄: -%.1f)"), ReducedAmount) : TEXT("");
 
-    if (DamageData.bIsCritical)
+    if (GEngine)
     {
-        FString Msg = FString::Printf(TEXT("⚡⚡ [CRITICAL HIT!!] [%s] 피격! 데미지: %.1f%s (공격자: %s) ⚡⚡"),
-            *GetName(), FinalDamageAmount, *DefenseMsg, *CauserName);
-        GEngine->AddOnScreenDebugMessage(-1, 2.5f, FColor::Orange, Msg);
-    }
-    else
-    {
-        FString Msg = FString::Printf(TEXT("💥 [%s] 피격! 데미지: %.1f%s (공격자: %s)"),
-            *GetName(), FinalDamageAmount, *DefenseMsg, *CauserName);
-        GEngine->AddOnScreenDebugMessage(-1, 2.0f, FColor::Red, Msg);
+        if (DamageData.bIsCritical)
+        {
+            FString Msg = FString::Printf(TEXT("⚡⚡ [CRITICAL HIT!!] [%s] 피격! 데미지: %.1f%s (공격자: %s) ⚡⚡"),
+                *GetName(), FinalDamageAmount, *DefenseMsg, *CauserName);
+            GEngine->AddOnScreenDebugMessage(-1, 2.5f, FColor::Orange, Msg);
+        }
+        else
+        {
+            FString Msg = FString::Printf(TEXT("💥 [%s] 피격! 데미지: %.1f%s (공격자: %s)"),
+                *GetName(), FinalDamageAmount, *DefenseMsg, *CauserName);
+            GEngine->AddOnScreenDebugMessage(-1, 2.0f, FColor::Red, Msg);
+        }
     }
 
     // 기존 BP 호환: 예전엔 여기서 UGameplayStatics::ApplyDamage를 불러서 BP의 Event AnyDamage /
@@ -434,8 +446,45 @@ void ARLCharacter::HandleDeath()
         ElementStatusComp->ClearAllStatuses();
     }
 
-    GEngine->AddOnScreenDebugMessage(-1, 3.0f, FColor::Black, FString::Printf(TEXT("💀 [%s] 체력이 0이 되어 사망했습니다!"), *GetName()));
+    // 진행 중인 스킬 GA(홀드/차지/캐스트/돌진 등) 즉시 취소
+    if (AbilitySystemComp)
+    {
+        AbilitySystemComp->CancelAllAbilities();
+    }
 
+    // 돌진/대시 이동 및 공격 예고 데칼 중단
+    bIsDashing = false;
+    bDashDealsDamage = false;
+    bIsSkillMoving = false;
+    DashHitActors.Empty();
+    StopAttackTelegraph();
+
+    // 잔여 타이머 및 열려 있는 레벨업 보상 UI 정리 (게임오버 UI와 겹침 방지)
+    if (UWorld* World = GetWorld())
+    {
+        FTimerManager& TM = World->GetTimerManager();
+        TM.ClearTimer(StunTimerHandle);
+        TM.ClearTimer(InvincibilityTimerHandle);
+        TM.ClearTimer(DashCooldownTimerHandle);
+        TM.ClearTimer(LevelUpRewardTimerHandle);
+        TM.ClearTimer(StartingAugmentTimerHandle);
+    }
+    if (ActiveLevelUpRewardWidget.IsValid())
+    {
+        ActiveLevelUpRewardWidget->RemoveFromParent();
+        ActiveLevelUpRewardWidget.Reset();
+    }
+    PendingLevelUpRewardCount = 0;
+
+    if (GEngine)
+    {
+        GEngine->AddOnScreenDebugMessage(-1, 3.0f, FColor::Black, FString::Printf(TEXT("💀 [%s] 체력이 0이 되어 사망했습니다!"), *GetName()));
+    }
+
+    if (AController* MyController = GetController())
+    {
+        MyController->StopMovement();
+    }
     GetCharacterMovement()->DisableMovement();
     GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
@@ -528,6 +577,11 @@ void ARLCharacter::RefreshInteractPrompt()
 
 void ARLCharacter::TryInteract()
 {
+    if (HealthComp && HealthComp->bIsDead)
+    {
+        return;
+    }
+
     // 보상 상자가 근처에 있으면 상자 먼저 열기
     if (NearbyChest)
     {
@@ -592,7 +646,7 @@ void ARLCharacter::TestOpenRewardUI()
 
 void ARLCharacter::OpenPendingLevelUpRewardUI()
 {
-    if (PendingLevelUpRewardCount <= 0 || ActiveLevelUpRewardWidget.IsValid())
+    if ((HealthComp && HealthComp->bIsDead) || PendingLevelUpRewardCount <= 0 || ActiveLevelUpRewardWidget.IsValid())
     {
         return;
     }
@@ -635,7 +689,7 @@ void ARLCharacter::OpenPendingLevelUpRewardUI()
             Widget->InitializeWidget(this, Rewards, nullptr, ERLRewardTriggerSource::LevelUp);
         }
     }
-    else
+    else if (GEngine)
     {
         GEngine->AddOnScreenDebugMessage(-1, 3.0f, FColor::Yellow,
             TEXT("⚠️ WBP_RewardSelect 에셋을 찾을 수 없습니다. Content/Blueprint/UI/WBP_RewardSelect를 생성해주세요."));
@@ -1340,6 +1394,7 @@ void ARLCharacter::TestAttack()
 
 void ARLCharacter::Dodge(FVector CursorLocation)
 {
+    if (HealthComp && HealthComp->bIsDead) return; // 사망 후 회피 불가
     if (!bCanDash) return; // 쿨타임 중이면 무시
     if (IsStunned()) return; // 경직 중엔 회피 불가
 
@@ -1378,9 +1433,9 @@ void ARLCharacter::Dodge(FVector CursorLocation)
         PlayAnimMontage(DashMontage);
     }
 
-    if (SkillComp && SkillComp->IsCasting())
+    if (SkillComp && (SkillComp->IsCasting() || SkillComp->IsCharging() || SkillComp->IsHolding() || SkillComp->IsAiming()))
     {
-        SkillComp->InterruptCasting(TEXT("회피기로 인한 시전 취소"));
+        SkillComp->CancelActiveSkill(TEXT("회피기로 인한 스킬 취소"));
     }
 
     GetWorldTimerManager().SetTimer(InvincibilityTimerHandle, this, &ARLCharacter::EndInvincibility, InvincibilityDuration, false);
@@ -1435,9 +1490,9 @@ void ARLCharacter::ApplyStun(float Duration)
         MyController->StopMovement();
     }
 
-    if (SkillComp && SkillComp->IsCasting())
+    if (SkillComp && (SkillComp->IsCasting() || SkillComp->IsCharging() || SkillComp->IsHolding() || SkillComp->IsAiming()))
     {
-        SkillComp->InterruptCasting(TEXT("경직으로 인한 시전 취소"));
+        SkillComp->CancelActiveSkill(TEXT("경직으로 인한 스킬 취소"));
     }
 
     if (StunMontage)

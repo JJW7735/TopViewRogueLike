@@ -5,6 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Blueprint/UserWidget.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 
 ARLMetaUpgradeStation::ARLMetaUpgradeStation()
 {
@@ -107,7 +108,7 @@ bool ARLMetaUpgradeStation::IsWidgetOpen() const
 
 void ARLMetaUpgradeStation::Interact(ARLCharacter* Interactor)
 {
-	if (!Interactor || IsWidgetOpen())
+	if (!Interactor || IsWidgetOpen() || UGameplayStatics::IsGamePaused(this))
 	{
 		return;
 	}

@@ -240,10 +240,16 @@ void URLElementStatusComponent::TriggerFireExplosion()
 	// 2차 피해: Element를 비워서 폭발이 화상 스택을 다시 쌓지 않도록 함
 	ExplosionDamage.Element = FGameplayTag();
 
+	// 2차 피해: 직전 스킬의 치명타 컨텍스트가 오적용되지 않도록 비치명타 컨텍스트를 명시적으로 푸시
+	URLCombatFeedbackSubsystem* FeedbackSub = URLCombatFeedbackSubsystem::Get(this);
 	for (ARLCharacter* Target : Targets)
 	{
 		if (IsValid(Target) && (!Target->GetHealthComponent() || !Target->GetHealthComponent()->bIsDead))
 		{
+			if (FeedbackSub)
+			{
+				FeedbackSub->PushDamageContext(Causer, ExplosionDamage, nullptr);
+			}
 			Target->ReceiveCustomDamageAtLocation(ExplosionDamage, ExplosionOrigin);
 		}
 	}
@@ -263,11 +269,12 @@ void URLElementStatusComponent::HandleIceHit(const FRLDamageData& DamageData, fl
 
 	const ARLEnemyCharacter* EnemyChar = Cast<ARLEnemyCharacter>(OwnerChar);
 	const bool bIsBoss = EnemyChar && EnemyChar->IsBossEnemy();
+	const bool bCanFreeze = !bIsBoss && OwnerChar->CanBeStaggered();
 
 	ChillStacks = FMath::Min(ChillStacks + 1, IceMaxStacks);
 	LastIceCauser = DamageData.DamageCauser;
 
-	if (ChillStacks >= IceMaxStacks && !bIsBoss)
+	if (ChillStacks >= IceMaxStacks && bCanFreeze)
 	{
 		float IceEnhancementScale = 1.0f;
 		if (const ARLCharacter* CauserChar = Cast<ARLCharacter>(DamageData.DamageCauser))
@@ -451,11 +458,17 @@ void URLElementStatusComponent::HandleLightningHit(const FRLDamageData& DamageDa
 	// 2차 피해: Element를 비워서 재연쇄(무한 루프) 방지
 	ChainDamage.Element = FGameplayTag();
 
+	// 2차 피해: 직전 스킬의 치명타 컨텍스트가 오적용되지 않도록 비치명타 컨텍스트를 명시적으로 푸시
+	URLCombatFeedbackSubsystem* FeedbackSub = URLCombatFeedbackSubsystem::Get(this);
 	for (int32 i = 0; i < NumToChain; ++i)
 	{
 		ARLCharacter* Target = Candidates[i].Target;
 		if (IsValid(Target) && (!Target->GetHealthComponent() || !Target->GetHealthComponent()->bIsDead))
 		{
+			if (FeedbackSub)
+			{
+				FeedbackSub->PushDamageContext(DamageData.DamageCauser, ChainDamage, nullptr);
+			}
 			Target->ReceiveCustomDamageAtLocation(ChainDamage, Origin);
 		}
 	}

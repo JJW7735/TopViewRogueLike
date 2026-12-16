@@ -24,24 +24,24 @@ void URLShopWidget::NativeConstruct()
 	// 2. 버튼 클릭 이벤트 바인딩
 	if (Btn_Exit)
 	{
-		Btn_Exit->OnClicked.AddDynamic(this, &URLShopWidget::OnExitButtonClicked);
+		Btn_Exit->OnClicked.AddUniqueDynamic(this, &URLShopWidget::OnExitButtonClicked);
 	}
 	if (Btn_Reroll)
 	{
-		Btn_Reroll->OnClicked.AddDynamic(this, &URLShopWidget::OnRerollButtonClicked);
+		Btn_Reroll->OnClicked.AddUniqueDynamic(this, &URLShopWidget::OnRerollButtonClicked);
 	}
 
-	if (Btn_Card1) Btn_Card1->OnClicked.AddDynamic(this, &URLShopWidget::OnCard1Clicked);
-	if (Btn_Card2) Btn_Card2->OnClicked.AddDynamic(this, &URLShopWidget::OnCard2Clicked);
-	if (Btn_Card3) Btn_Card3->OnClicked.AddDynamic(this, &URLShopWidget::OnCard3Clicked);
-	if (Btn_Card4) Btn_Card4->OnClicked.AddDynamic(this, &URLShopWidget::OnCard4Clicked);
+	if (Btn_Card1) Btn_Card1->OnClicked.AddUniqueDynamic(this, &URLShopWidget::OnCard1Clicked);
+	if (Btn_Card2) Btn_Card2->OnClicked.AddUniqueDynamic(this, &URLShopWidget::OnCard2Clicked);
+	if (Btn_Card3) Btn_Card3->OnClicked.AddUniqueDynamic(this, &URLShopWidget::OnCard3Clicked);
+	if (Btn_Card4) Btn_Card4->OnClicked.AddUniqueDynamic(this, &URLShopWidget::OnCard4Clicked);
 
 	// 3. 서브시스템 델리게이트 바인딩
 	if (URLShopSubsystem* ShopSub = URLShopSubsystem::Get(this))
 	{
-		ShopSub->OnShopRefreshed.AddDynamic(this, &URLShopWidget::HandleShopRefreshed);
-		ShopSub->OnShopItemPurchased.AddDynamic(this, &URLShopWidget::HandleShopItemPurchased);
-		ShopSub->OnShopRerollCostChanged.AddDynamic(this, &URLShopWidget::HandleRerollCostChanged);
+		ShopSub->OnShopRefreshed.AddUniqueDynamic(this, &URLShopWidget::HandleShopRefreshed);
+		ShopSub->OnShopItemPurchased.AddUniqueDynamic(this, &URLShopWidget::HandleShopItemPurchased);
+		ShopSub->OnShopRerollCostChanged.AddUniqueDynamic(this, &URLShopWidget::HandleRerollCostChanged);
 
 		HandleRerollCostChanged(ShopSub->GetRerollCost());
 	}
@@ -51,7 +51,7 @@ void URLShopWidget::NativeConstruct()
 	{
 		if (URLInventoryComponent* InvComp = TargetPlayer->GetInventoryComponent())
 		{
-			InvComp->OnGoldChanged.AddDynamic(this, &URLShopWidget::HandleGoldChanged);
+			InvComp->OnGoldChanged.AddUniqueDynamic(this, &URLShopWidget::HandleGoldChanged);
 			HandleGoldChanged(InvComp->GetGold());
 		}
 	}
@@ -70,7 +70,9 @@ void URLShopWidget::NativeConstruct()
 		PC->SetInputMode(InputMode);
 	}
 
-	if (bPauseGameWhenOpen)
+	bIsClosing = false;
+	bPausedByWidget = bPauseGameWhenOpen && GetWorld() && !UGameplayStatics::IsGamePaused(GetWorld());
+	if (bPausedByWidget)
 	{
 		UGameplayStatics::SetGamePaused(GetWorld(), true);
 	}
@@ -80,8 +82,27 @@ void URLShopWidget::NativeConstruct()
 
 void URLShopWidget::NativeDestruct()
 {
-	RestorePlayerInput();
-	NotifyStationClosed();
+	// 서브시스템 및 인벤토리 델리게이트 해제 (GC 전 죽은 위젯 호출 방지)
+	if (URLShopSubsystem* ShopSub = URLShopSubsystem::Get(this))
+	{
+		ShopSub->OnShopRefreshed.RemoveDynamic(this, &URLShopWidget::HandleShopRefreshed);
+		ShopSub->OnShopItemPurchased.RemoveDynamic(this, &URLShopWidget::HandleShopItemPurchased);
+		ShopSub->OnShopRerollCostChanged.RemoveDynamic(this, &URLShopWidget::HandleRerollCostChanged);
+	}
+	if (TargetPlayer.IsValid())
+	{
+		if (URLInventoryComponent* InvComp = TargetPlayer->GetInventoryComponent())
+		{
+			InvComp->OnGoldChanged.RemoveDynamic(this, &URLShopWidget::HandleGoldChanged);
+		}
+	}
+
+	if (!bIsClosing)
+	{
+		bIsClosing = true;
+		RestorePlayerInput();
+		NotifyStationClosed();
+	}
 	Super::NativeDestruct();
 }
 
@@ -124,6 +145,12 @@ void URLShopWidget::OpenShop(ARLCharacter* InPlayer)
 
 void URLShopWidget::CloseShop()
 {
+	if (bIsClosing)
+	{
+		return;
+	}
+	bIsClosing = true;
+
 	RestorePlayerInput();
 	NotifyStationClosed();
 	BP_OnShopClosed();
@@ -150,9 +177,16 @@ void URLShopWidget::NotifyStationClosed()
 
 void URLShopWidget::RestorePlayerInput()
 {
-	if (bPauseGameWhenOpen && GetWorld())
+	if (bPausedByWidget && GetWorld())
 	{
 		UGameplayStatics::SetGamePaused(GetWorld(), false);
+		bPausedByWidget = false;
+	}
+
+	// 다른 모달(일시정지/게임오버 등)로 인해 여전히 일시정지 중이면 입력 모드를 덮어쓰지 않음
+	if (GetWorld() && UGameplayStatics::IsGamePaused(GetWorld()))
+	{
+		return;
 	}
 
 	if (APlayerController* PC = GetOwningPlayer())

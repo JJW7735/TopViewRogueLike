@@ -419,7 +419,7 @@ void ARLPlayerController::ShowVictoryScreen()
 	int32 StageReached = 1;
 	if (URLSaveSubsystem* SaveSys = URLSaveSubsystem::Get(this))
 	{
-		StageReached = SaveSys->GetActiveRunData().StageNumber;
+		StageReached = FMath::Max(1, SaveSys->GetLastSettledStageNumber());
 	}
 
 	if (FTextProperty* NameProp = FindFProperty<FTextProperty>(VictoryWidget->GetClass(), TEXT("CharacterNameText")))
@@ -768,6 +768,10 @@ void ARLPlayerController::OnMoveStarted()
 {
 	if (ARLCharacter* ControlledChar = Cast<ARLCharacter>(GetPawn()))
 	{
+		if (const URLHealthComponent* HealthComp = ControlledChar->FindComponentByClass<URLHealthComponent>())
+		{
+			if (HealthComp->bIsDead) return;
+		}
 		if (URLSkillComponent* SkillComp = ControlledChar->GetSkillComponent())
 		{
 			if (SkillComp->IsAiming())
@@ -796,6 +800,10 @@ void ARLPlayerController::OnMoveTriggered()
 {
 	if (ARLCharacter* ControlledChar = Cast<ARLCharacter>(GetPawn()))
 	{
+		if (const URLHealthComponent* HealthComp = ControlledChar->FindComponentByClass<URLHealthComponent>())
+		{
+			if (HealthComp->bIsDead) return;
+		}
 		// 경직 중엔 클릭 이동 불가 (SimpleMoveToLocation은 AddMovementInput을 거치지 않아서 여기서 막음)
 		if (ControlledChar->IsStunned()) return;
 

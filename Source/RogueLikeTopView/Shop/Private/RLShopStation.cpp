@@ -7,6 +7,7 @@
 #include "Components/WidgetComponent.h"
 #include "Blueprint/UserWidget.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 
 ARLShopStation::ARLShopStation()
 {
@@ -122,6 +123,12 @@ void ARLShopStation::Interact_Implementation(ARLCharacter* Interactor)
 			OpenWidget->CloseShop();
 		}
 		ActiveWidget = nullptr;
+		return;
+	}
+
+	// 일시정지/타 모달(일시정지 메뉴, 보상 선택, 게임오버 등)이 떠 있는 중에는 새로 열지 않음
+	if (UGameplayStatics::IsGamePaused(this))
+	{
 		return;
 	}
 

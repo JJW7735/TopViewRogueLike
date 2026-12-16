@@ -214,9 +214,10 @@ bool URLSaveSubsystem::ApplyRunDataToPlayer(ARLCharacter* PlayerCharacter)
 
 void URLSaveSubsystem::ClearActiveRun(bool bBankSoulsToMeta)
 {
-	// 이번 런 정산 영혼 기록 (게임오버 UI 결과창 조회용)
+	// 이번 런 정산 영혼 및 도달 스테이지 기록 (게임오버/승리 UI 결과창 조회용)
 	const int32 PrevRunSouls = CurrentRunData.RunSouls;
 	LastSettledRunSouls = PrevRunSouls + CurrentRunData.BankedRunSouls;
+	LastSettledStageNumber = FMath::Max(1, CurrentRunData.StageNumber);
 
 	if (bBankSoulsToMeta && CurrentRunData.RunSouls > 0)
 	{
@@ -225,6 +226,8 @@ void URLSaveSubsystem::ClearActiveRun(bool bBankSoulsToMeta)
 
 	CurrentRunData.bIsRunActive = false;
 	CurrentRunData.bIsStageCleared = false;
+	CurrentRunData.StageNumber = 1;
+	CurrentRunData.CurrentMapName = NAME_None;
 	CurrentRunData.RunSouls = 0;
 	CurrentRunData.RunSoulsFraction = 0.0f;
 	CurrentRunData.BankedRunSouls = 0;

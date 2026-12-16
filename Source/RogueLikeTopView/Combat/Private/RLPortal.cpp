@@ -154,7 +154,7 @@ void ARLPortal::OnOverlapBegin(UPrimitiveComponent* OverlappedComp, AActor* Othe
 {
     // 3. 겹친 대상이 몬스터나 투사체가 아니라 개발자님의 캐릭터(ARLCharacter)인지 확실히 검사합니다.
     ARLCharacter* PlayerChar = Cast<ARLCharacter>(OtherActor);
-    if (PlayerChar && HasDestination())
+    if (PlayerChar && (PlayerChar->TeamID == ERLTeam::Player || PlayerChar->IsPlayerControlled()) && HasDestination())
     {
         PlayerChar->SetNearbyPortal(this);
     }
@@ -202,7 +202,7 @@ void ARLPortal::OnOverlapEnd(UPrimitiveComponent* OverlappedComp, AActor* OtherA
     UPrimitiveComponent* OtherComp, int32 OtherBodyIndex)
 {
     ARLCharacter* PlayerChar = Cast<ARLCharacter>(OtherActor);
-    if (PlayerChar)
+    if (PlayerChar && (PlayerChar->TeamID == ERLTeam::Player || PlayerChar->IsPlayerControlled()))
     {
         PlayerChar->SetNearbyPortal(nullptr);
     }

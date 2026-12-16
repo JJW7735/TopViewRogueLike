@@ -109,7 +109,7 @@ void ARLBossTrigger::BeginPlay()
 
 	// 로드 시 플레이어가 이미 클리어 상태로 이어하기했는지 0.2초 후 점검 (ARLCharacter::BeginPlay 완료 대기)
 	FTimerHandle CheckTimer;
-	GetWorldTimerManager().SetTimer(CheckTimer, [this]()
+	GetWorldTimerManager().SetTimer(CheckTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
 		if (bTriggered) return;
 
@@ -128,7 +128,7 @@ void ARLBossTrigger::BeginPlay()
 			}
 			ResumePostBossClearFlow(this);
 		}
-	}, 0.2f, false);
+	}), 0.2f, false);
 }
 
 void ARLBossTrigger::OnTriggerBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor,
@@ -137,6 +137,10 @@ void ARLBossTrigger::OnTriggerBeginOverlap(UPrimitiveComponent* OverlappedComp, 
 {
 	if (ARLCharacter* PlayerChar = Cast<ARLCharacter>(OtherActor))
 	{
+		if (PlayerChar->TeamID != ERLTeam::Player && !PlayerChar->IsPlayerControlled())
+		{
+			return;
+		}
 		if (ShouldSkipClearedBossEncounter(this, PlayerChar))
 		{
 			bTriggered = true;

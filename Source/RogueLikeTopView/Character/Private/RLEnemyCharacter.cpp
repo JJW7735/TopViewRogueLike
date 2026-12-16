@@ -273,10 +273,11 @@ void ARLEnemyCharacter::HandleDeath()
 	// 2. 보스 처치: 100% 확정 보상 상자 + 대량 골드 드롭
 	if (bIsActualBoss)
 	{
-		// 보스 처치 즉시 ARLBossTrigger에 보스 처치 태그 부여 (안개벽 해제 및 클리어 상태 마킹)
+		// 보스 처치 즉시 ARLBossTrigger에 보스 처치 태그 부여 및 안개벽 해제
 		for (TActorIterator<ARLBossTrigger> It(GetWorld()); It; ++It)
 		{
 			It->Tags.AddUnique(TEXT("BossDefeated"));
+			It->UnlockBarriers();
 		}
 
 		// 보스 처치 즉시 "STAGE CLEAR" 화면 (트리거 소환/맵 직접 배치 보스 모두 해당)

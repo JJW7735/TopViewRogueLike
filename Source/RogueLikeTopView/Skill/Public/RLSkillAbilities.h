@@ -133,6 +133,8 @@ public:
 protected:
 	virtual void ActivateSkill() override;
 	virtual void TickSkill(float DeltaTime) override;
+	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 private:
 	void Release();
@@ -152,6 +154,8 @@ public:
 protected:
 	virtual void ActivateSkill() override;
 	virtual void TickSkill(float DeltaTime) override;
+	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 private:
 	void Release();

@@ -75,6 +75,9 @@ public:
 
 	void InterruptCasting(const FString& Reason = TEXT("Interrupted"));
 
+	/** 현재 진행 중인 스킬(캐스팅/차지/홀드/조준 포함)을 강제 취소 (기절·회피 등) */
+	void CancelActiveSkill(const FString& Reason = TEXT("Cancelled"));
+
 	// ========================================================
 	// 유틸리티 및 상태 Getter
 	// ========================================================

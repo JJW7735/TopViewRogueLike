@@ -210,4 +210,8 @@ private:
 
 	UPROPERTY()
 	TWeakObjectPtr<class ARLShopStation> OwningStation;
+
+	// 이 위젯이 직접 일시정지를 걸었는지 여부 (다른 모달의 일시정지를 해제하지 않기 위함)
+	bool bPausedByWidget = false;
+	bool bIsClosing = false;
 };

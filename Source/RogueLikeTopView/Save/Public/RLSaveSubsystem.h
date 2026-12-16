@@ -134,6 +134,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Save|Run|Souls")
 	int32 GetLastSettledRunSouls() const { return LastSettledRunSouls; }
 
+	/** 가장 최근 종료된 런의 도달 스테이지 반환 (사망/승리 결과 화면 표시용) */
+	UFUNCTION(BlueprintPure, Category = "Save|Run")
+	int32 GetLastSettledStageNumber() const { return LastSettledStageNumber; }
+
 	/** 게임오버 후 재도전: 활성 런을 완전 삭제하고 지정된 레벨(기본: 현재 레벨)을 새로 엽니다 */
 	UFUNCTION(BlueprintCallable, Category = "Save|Run|GameOver")
 	void RestartRunAfterDeath(FName RestartLevelName = NAME_None);
@@ -245,6 +249,10 @@ protected:
 	/** 가장 최근 정산된 런 소울 (게임오버 UI 표시용) */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Save|State")
 	int32 LastSettledRunSouls = 0;
+
+	/** 가장 최근 종료된 런의 도달 스테이지 (게임오버/승리 UI 표시용) */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Save|State")
+	int32 LastSettledStageNumber = 1;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Save|State")
 	FRLMetaSaveData CurrentMetaData;

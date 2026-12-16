@@ -325,14 +325,10 @@ bool URLShopSubsystem::BuyShopItem(ARLCharacter* Buyer, int32 SlotIndex, FString
 		return false;
 	}
 
-	// 2. 인벤토리 아이템인 경우 공간 확인
+	// 2. 인벤토리 아이템인 경우 요청 수량 전체를 보관할 수 있는지(스택 잔여 공간 + 빈 슬롯) 확인
 	if (TargetItem.Category == ERLShopItemCategory::Item && TargetItem.ItemData)
 	{
-		// 겹칠 수 있는지 또는 빈 슬롯이 있는지 확인
-		const bool bCanStack = (TargetItem.ItemData->MaxStackSize > 1 && InvComp->HasItem(TargetItem.ItemData->ItemID));
-		const bool bHasEmptySlot = (InvComp->FindFirstEmptySlotIndex() != INDEX_NONE);
-
-		if (!bCanStack && !bHasEmptySlot)
+		if (!InvComp->CanAddItem(TargetItem.ItemData, TargetItem.Quantity))
 		{
 			OutFailReason = TEXT("인벤토리가 가득 차서 아이템을 보관할 수 없습니다!");
 			return false;

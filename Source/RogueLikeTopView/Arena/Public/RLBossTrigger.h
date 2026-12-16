@@ -32,6 +32,9 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Boss")
 	void OnBossSpawned(APawn* Boss);
 
+	/** 보스전 안개벽/장벽을 즉시 개방합니다 (맵 배치 보스 처치 등 외부 호출용) */
+	void UnlockBarriers();
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -68,7 +71,6 @@ protected:
 
 private:
 	void LockBarriers();
-	void UnlockBarriers();
 
 	UFUNCTION()
 	void HandleBossDestroyed(AActor* DestroyedActor);

@@ -72,6 +72,9 @@ public:
 private:
 	int32 CurrentHitCount = 0;
 
+	// 관통 투사체(MaxPierceCount > 1)가 같은 적의 캡슐/메시에 중복 오버랩되어 여러 번 타격하는 것을 방지
+	TSet<TWeakObjectPtr<AActor>> HitActors;
+
 	// ★ 이미 폭발(파괴) 처리가 확정됐는지. 같은 프레임에 여러 명이 동시에 겹쳤을 때
 	// OnHit이 중복으로 여러 번 실행되면서 스플래시가 여러 번 뿌려지는 걸 막기 위한 가드입니다.
 	bool bHasExploded = false;

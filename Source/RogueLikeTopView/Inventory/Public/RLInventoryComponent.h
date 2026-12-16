@@ -60,6 +60,12 @@ public:
 	int32 AddItem(URLItemDataAsset* ItemData, int32 Amount = 1);
 
 	/**
+	 * 해당 아이템을 요청 수량만큼 전부 인벤토리에 넣을 수 있는지(기존 스택 잔여 공간 + 빈 슬롯) 확인합니다.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	bool CanAddItem(const URLItemDataAsset* ItemData, int32 Amount = 1) const;
+
+	/**
 	 * 특정 슬롯의 아이템을 수량만큼 제거합니다.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")

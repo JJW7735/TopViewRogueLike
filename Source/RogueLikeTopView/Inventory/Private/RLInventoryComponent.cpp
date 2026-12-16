@@ -99,6 +99,47 @@ int32 URLInventoryComponent::AddItem(URLItemDataAsset* ItemData, int32 Amount)
 	return Added;
 }
 
+bool URLInventoryComponent::CanAddItem(const URLItemDataAsset* ItemData, int32 Amount) const
+{
+	if (!ItemData || Amount <= 0)
+	{
+		return false;
+	}
+
+	const int32 MaxStack = FMath::Max(1, ItemData->MaxStackSize);
+	int32 Remaining = Amount;
+
+	if (MaxStack > 1)
+	{
+		for (const FRLInventorySlot& Slot : Slots)
+		{
+			if (Slot.IsValid() && Slot.ItemData == ItemData)
+			{
+				const int32 SpaceLeft = FMath::Max(0, MaxStack - Slot.Quantity);
+				Remaining -= SpaceLeft;
+				if (Remaining <= 0)
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	for (const FRLInventorySlot& Slot : Slots)
+	{
+		if (!Slot.IsValid())
+		{
+			Remaining -= MaxStack;
+			if (Remaining <= 0)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 bool URLInventoryComponent::RemoveItemAtIndex(int32 SlotIndex, int32 Amount)
 {
 	if (!Slots.IsValidIndex(SlotIndex) || !Slots[SlotIndex].IsValid() || Amount <= 0)

@@ -207,6 +207,16 @@ void ARLItemDrop::TryStartAttraction(ARLCharacter* PlayerChar)
 	// 플레이어 진영인 경우에만 자석 반응
 	if (PlayerChar->TeamID == ERLTeam::Player || PlayerChar->IsPlayerControlled())
 	{
+		// 일반 아이템 드롭은 인벤토리에 최소 1개라도 넣을 공간이 있을 때만 자석 흡수
+		if (!bIsGoldDrop && ItemData)
+		{
+			URLInventoryComponent* InvComp = PlayerChar->GetInventoryComponent();
+			if (!InvComp || !InvComp->CanAddItem(ItemData, 1))
+			{
+				return;
+			}
+		}
+
 		bIsBeingAttracted = true;
 		TargetPlayer = PlayerChar;
 	}
@@ -219,7 +229,8 @@ void ARLItemDrop::GrantTo(ARLCharacter* PlayerChar)
 		return;
 	}
 
-	if (URLInventoryComponent* InvComp = PlayerChar->GetInventoryComponent())
+	URLInventoryComponent* InvComp = PlayerChar->GetInventoryComponent();
+	if (InvComp)
 	{
 		if (bIsGoldDrop)
 		{
@@ -227,7 +238,22 @@ void ARLItemDrop::GrantTo(ARLCharacter* PlayerChar)
 		}
 		else if (ItemData)
 		{
-			InvComp->AddItem(ItemData, ItemAmount);
+			const int32 Added = InvComp->AddItem(ItemData, ItemAmount);
+			if (Added <= 0)
+			{
+				// 인벤토리가 가득 찼으면 드롭을 파괴하지 않고 자석 흡수만 해제
+				bIsBeingAttracted = false;
+				TargetPlayer = nullptr;
+				return;
+			}
+			if (Added < ItemAmount)
+			{
+				// 일부만 들어간 경우 남은 수량만 바닥에 유지
+				ItemAmount -= Added;
+				bIsBeingAttracted = false;
+				TargetPlayer = nullptr;
+				return;
+			}
 		}
 	}
 

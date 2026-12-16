@@ -540,6 +540,16 @@ void URLGA_Skill_Charge::Release()
 	FinishSkill();
 }
 
+void URLGA_Skill_Charge::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
+{
+	if (bWasCancelled)
+	{
+		StopSkillMontage();
+	}
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
 // =====================================================================
 // 홀드 (Hold)
 // =====================================================================
@@ -579,4 +589,14 @@ void URLGA_Skill_Hold::Release()
 	StopSkillMontage();
 	CommitSkillCooldown();
 	FinishSkill();
+}
+
+void URLGA_Skill_Hold::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
+{
+	if (bWasCancelled)
+	{
+		StopSkillMontage();
+	}
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }

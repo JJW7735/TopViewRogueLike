@@ -349,6 +349,21 @@ void URLSkillComponent::InterruptCasting(const FString& Reason)
 	}
 }
 
+void URLSkillComponent::CancelActiveSkill(const FString& Reason)
+{
+	URLGameplayAbility_Skill* Ability = GetSkillAbility(CurrentActiveSlot);
+	if (!Ability || !Ability->IsActive())
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[Skill] 활성 스킬 강제 취소: %s"), *Reason);
+	if (UAbilitySystemComponent* ASC = GetASC())
+	{
+		ASC->CancelAbilityHandle(SkillSpecHandles.FindRef(CurrentActiveSlot));
+	}
+}
+
 // ========================================================
 // 애니메이션 노티파이 (ABP_RLCharacter / wizard_ABP_RLCharacter)
 // ========================================================

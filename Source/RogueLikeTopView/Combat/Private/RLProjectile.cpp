@@ -82,6 +82,12 @@ void ARLProjectile::OnHit(UPrimitiveComponent* OverlappedComp, AActor* OtherActo
 		return;
 	}
 
+	// 관통 시 이미 맞힌 적의 다른 컴포넌트(캡슐/메시)에 재오버랩되는 중복 타격 방지
+	if (HitActors.Contains(HitCharacter))
+	{
+		return;
+	}
+
 	// ★ 같은 팀이면 아예 "맞은 것"으로 치지 않고 그냥 관통시킵니다.
 	// (ReceiveCustomDamage 안에서도 같은 팀이면 데미지를 무시하지만, 그것만으로는 부족합니다 -
 	//  여기서 return을 안 하면 아래 CurrentHitCount가 올라가고 MaxPierceCount에 도달해 Destroy()가
@@ -94,6 +100,8 @@ void ARLProjectile::OnHit(UPrimitiveComponent* OverlappedComp, AActor* OtherActo
 		}
 	}
 
+	HitActors.Add(HitCharacter);
+
 	FRLDamageData FinalDamageData = DamageData;
 	FinalDamageData.DamageCauser = GetInstigator();
 
@@ -105,10 +113,11 @@ void ARLProjectile::OnHit(UPrimitiveComponent* OverlappedComp, AActor* OtherActo
 
 	HitCharacter->ReceiveCustomDamage(FinalDamageData, SweepResult);
 
+	const FVector HitLoc = !SweepResult.ImpactPoint.IsZero() ? FVector(SweepResult.ImpactPoint) : HitCharacter->GetActorLocation();
+
 	// ★ 스킬 이벤트: 투사체 적중 (투사체는 GA가 아닌 액터라 여기서 직접 시전자에게 이벤트 송신)
 	if (SourceSkill && GetInstigator())
 	{
-		const FVector HitLoc = !SweepResult.ImpactPoint.IsZero() ? FVector(SweepResult.ImpactPoint) : HitCharacter->GetActorLocation();
 		URLGameplayAbility_Skill::SendSkillEvent(GetInstigator(), RLGameplayTags::Skill_Event_ProjectileHit, SourceSkill, HitLoc, HitCharacter);
 	}
 
@@ -121,7 +130,7 @@ void ARLProjectile::OnHit(UPrimitiveComponent* OverlappedComp, AActor* OtherActo
 
 		if (bSplashDamage)
 		{
-			ApplySplashDamage(HitCharacter, SweepResult.ImpactPoint);
+			ApplySplashDamage(HitCharacter, HitLoc);
 		}
 
 		Destroy();
