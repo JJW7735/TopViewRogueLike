@@ -7,6 +7,8 @@
 #include "Components/CapsuleComponent.h"
 #include "RLHealthComponent.h"
 #include "RLElementStatusComponent.h"
+#include "RLSynergyComponent.h"
+#include "RLSynergyLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "RLSkillComponent.h"
@@ -150,6 +152,7 @@ ARLCharacter::ARLCharacter()
     StatComp = CreateDefaultSubobject<URLStatComponent>(TEXT("StatComp"));
     InventoryComp = CreateDefaultSubobject<URLInventoryComponent>(TEXT("InventoryComp"));
     ElementStatusComp = CreateDefaultSubobject<URLElementStatusComponent>(TEXT("ElementStatusComp"));
+    SynergyComp = CreateDefaultSubobject<URLSynergyComponent>(TEXT("SynergyComp"));
 
     // AttributeSet은 Owner 액터의 서브오브젝트로 만들어두면 ASC가 초기화될 때 자동으로 등록합니다.
     AbilitySystemComp = CreateDefaultSubobject<URLAbilitySystemComponent>(TEXT("AbilitySystemComp"));
@@ -355,6 +358,12 @@ void ARLCharacter::ReceiveCustomDamage(const FRLDamageData& DamageData, const FH
         }
     }
 
+    // ★ 시너지 냉기 3단계: 빙결된 적이 받는 피해 증가 (공격자 단계 기준)
+    if (ElementStatusComp)
+    {
+        EffectiveRawDamage *= ElementStatusComp->GetSynergyDamageTakenMultiplier(DamageData.DamageCauser);
+    }
+
     // ★ 피해 적용 (GAS): 공격자 ASC → URLGE_Damage → URLDamageExecution(방어력/피해감소 경감) → Health 감소.
     // State.IgnoreDefense 태그(보스 대경직 등)나 bTrueDamage면 Execution이 경감을 건너뜁니다.
     const float FinalDamageAmount = HealthComp
@@ -420,6 +429,13 @@ void ARLCharacter::ReceiveCustomDamage(const FRLDamageData& DamageData, const FH
     if (ElementStatusComp && DamageData.Element.IsValid() && FinalDamageAmount > 0.0f)
     {
         ElementStatusComp->ProcessElementalDamage(DamageData, FinalDamageAmount);
+    }
+
+    // ★ 시너지 속성 1단계 확률 발동 (화염 화상 / 냉기 둔화+피해 / 번개 연쇄). 속성 처리 뒤에 연결.
+    //   SourceSkill 있는 타격만, 같은 속성 타격 건너뜀, 대상별 내부 쿨, 재진입 방지는 내부에서 처리
+    if (ElementStatusComp && FinalDamageAmount > 0.0f && DamageData.SourceSkill)
+    {
+        ElementStatusComp->TrySynergyProcs(DamageData, FinalDamageAmount);
     }
 
     // ★ 스킬 이벤트: 적중 (시전자 ASC로 송신, 증강 GA가 OptionalObject로 자기 슬롯 스킬인지 판별)
@@ -890,6 +906,76 @@ void ARLCharacter::TestAddExp(float Amount)
     if (StatComp)
     {
         StatComp->AddExp(Amount);
+    }
+}
+
+void ARLCharacter::TestAddSynergy(const FString& Tag, int32 Count)
+{
+    URLRewardSubsystem* RewardSys = URLRewardSubsystem::GetRewardSubsystem(this);
+    const FGameplayTag SynergyTag = URLRewardSubsystem::FindSynergyTagByName(Tag);
+    if (!RewardSys || !SynergyTag.IsValid() || Count <= 0)
+    {
+        if (GEngine)
+        {
+            GEngine->AddOnScreenDebugMessage(-1, 4.0f, FColor::Red,
+                TEXT("사용법: TestAddSynergy <Fire|Ice|Lightning|Might|Arcane|Guard 또는 화염/냉기/번개/무력/비전/수호> <개수(1 이상)>"));
+        }
+        return;
+    }
+
+    RewardSys->DebugAddSynergyCount(SynergyTag, Count);
+    TestShowSynergy();
+}
+
+void ARLCharacter::TestResetSynergy(const FString& Tag)
+{
+    URLRewardSubsystem* RewardSys = URLRewardSubsystem::GetRewardSubsystem(this);
+    if (!RewardSys)
+    {
+        return;
+    }
+
+    // 빈 값 또는 All이면 전체, 아니면 해당 태그만
+    FGameplayTag SynergyTag;
+    const FString Trimmed = Tag.TrimStartAndEnd();
+    if (!Trimmed.IsEmpty() && !Trimmed.Equals(TEXT("All"), ESearchCase::IgnoreCase))
+    {
+        SynergyTag = URLRewardSubsystem::FindSynergyTagByName(Trimmed);
+        if (!SynergyTag.IsValid())
+        {
+            if (GEngine)
+            {
+                GEngine->AddOnScreenDebugMessage(-1, 4.0f, FColor::Red,
+                    TEXT("사용법: TestResetSynergy [Fire|Ice|Lightning|Might|Arcane|Guard|All] (비우면 전체)"));
+            }
+            return;
+        }
+    }
+
+    RewardSys->DebugResetSynergyCounts(SynergyTag);
+    TestShowSynergy();
+}
+
+void ARLCharacter::TestShowSynergy()
+{
+    URLRewardSubsystem* RewardSys = URLRewardSubsystem::GetRewardSubsystem(this);
+    if (!RewardSys)
+    {
+        return;
+    }
+
+    FString Summary;
+    for (const FGameplayTag& SynergyTag : URLSynergyLibrary::GetAllSynergyTags())
+    {
+        Summary += FString::Printf(TEXT("%s %d(%d단계)  "),
+            *URLSynergyLibrary::GetSynergyDisplayName(SynergyTag).ToString(),
+            RewardSys->GetSynergyCount(SynergyTag), RewardSys->GetSynergyTier(SynergyTag));
+    }
+
+    UE_LOG(LogTemp, Log, TEXT("[Synergy] 현재: %s"), *Summary);
+    if (GEngine)
+    {
+        GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Cyan, FString::Printf(TEXT("[시너지] %s"), *Summary));
     }
 }
 

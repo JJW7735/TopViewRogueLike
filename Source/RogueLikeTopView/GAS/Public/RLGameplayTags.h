@@ -51,6 +51,7 @@ namespace RLGameplayTags
 	ROGUELIKETOPVIEW_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Stat_FireEnhancement);
 	ROGUELIKETOPVIEW_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Stat_IceEnhancement);
 	ROGUELIKETOPVIEW_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Stat_LightningEnhancement);
+	ROGUELIKETOPVIEW_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Stat_CooldownReduction);
 
 	// ── 게임플레이 큐 (연출 전용, RLGameplayCueNotifies + Content/GAS/GameplayCues의 GC_*) ──
 	ROGUELIKETOPVIEW_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Skill_Release);

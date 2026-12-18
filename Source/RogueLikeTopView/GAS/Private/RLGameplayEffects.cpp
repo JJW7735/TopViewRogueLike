@@ -103,7 +103,8 @@ namespace RLGameplayEffectUtils
 			{ URLAttributeSet::GetLightningDamageBonusAttribute(), RLGameplayTags::Data_Stat_LightningDamageBonus },
 			{ URLAttributeSet::GetFireEnhancementAttribute(), RLGameplayTags::Data_Stat_FireEnhancement },
 			{ URLAttributeSet::GetIceEnhancementAttribute(), RLGameplayTags::Data_Stat_IceEnhancement },
-			{ URLAttributeSet::GetLightningEnhancementAttribute(), RLGameplayTags::Data_Stat_LightningEnhancement }
+			{ URLAttributeSet::GetLightningEnhancementAttribute(), RLGameplayTags::Data_Stat_LightningEnhancement },
+			{ URLAttributeSet::GetCooldownReductionAttribute(), RLGameplayTags::Data_Stat_CooldownReduction }
 		};
 		return Channels;
 	}

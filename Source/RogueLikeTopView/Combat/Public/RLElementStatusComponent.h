@@ -22,6 +22,12 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnElementReactionTriggeredSignatur
  * - 번개 (Skill.Element.Lightning): 근처 적 2명에게 50% 연쇄 피해.
  *
  * ※ 화상 틱 / 화염 폭발 / 번개 연쇄 등 2차 피해는 반드시 Element 태그를 비워서 보내 무한 루프를 방지합니다.
+ *
+ * ★ 시너지 단계 효과 (때린 사람 = 플레이어의 단계를 URLSynergyLibrary::GetSynergyTierForActor로 조회)
+ * - 1단계 확률 발동 (TrySynergyProcs): 화염 20% 화상 1스택 / 냉기 20% 둔화 1스택 + 약한 냉기 피해 / 번개 15% 연쇄
+ *   SourceSkill이 있는 타격만, 같은 속성 타격은 건너뜀, 대상별·속성별 내부 쿨, 재진입 방지
+ * - 2단계: 화상·폭발 피해 ×1.5 / 빙결 시간 ×1.5 / 연쇄 대상 +1
+ * - 3단계: 폭발 시 주변 적에게 화상 1스택 전파(전파로는 폭발하지 않음) / 빙결된 적이 받는 피해 ×1.3 / 연쇄 피해 ×2
  */
 UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class ROGUELIKETOPVIEW_API URLElementStatusComponent : public UActorComponent
@@ -106,10 +112,66 @@ public:
 	float LightningChainRadius = 550.0f;
 
 	// ==========================================
+	// ★ 시너지 단계 효과 설정 (피격자 쪽에서 처리, 단계는 공격자 기준)
+	// ==========================================
+	/** 화염 1단계: 공격 시 화상 1스택 확률 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Element|Synergy", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SynergyFireProcChance = 0.20f;
+
+	/** 냉기 1단계: 공격 시 둔화 1스택 + 약한 냉기 피해 확률 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Element|Synergy", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SynergyIceProcChance = 0.20f;
+
+	/** 냉기 1단계: 약한 냉기 피해 비율 (원래 타격 피해 대비, 냉기 피해% 추가 적용) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Element|Synergy", meta = (ClampMin = "0.0"))
+	float SynergyIceProcDamageRatio = 0.15f;
+
+	/** 번개 1단계: 공격 시 연쇄 확률 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Element|Synergy", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SynergyLightningProcChance = 0.15f;
+
+	/** 확률 발동 내부 쿨타임(초). 대상별·속성별 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Element|Synergy", meta = (ClampMin = "0.0"))
+	float SynergyProcInternalCooldown = 0.5f;
+
+	/** 화염 2단계: 화상 틱·폭발 피해 배율 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Element|Synergy", meta = (ClampMin = "1.0"))
+	float SynergyBurnDamageMultiplier = 1.5f;
+
+	/** 냉기 2단계: 빙결 시간 배율 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Element|Synergy", meta = (ClampMin = "1.0"))
+	float SynergyFreezeDurationMultiplier = 1.5f;
+
+	/** 냉기 3단계: 빙결 중 받는 피해 배율 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Element|Synergy", meta = (ClampMin = "1.0"))
+	float SynergyFrozenDamageTakenMultiplier = 1.3f;
+
+	/** 번개 2단계: 연쇄 대상 추가 수 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Element|Synergy", meta = (ClampMin = "0"))
+	int32 SynergyLightningBonusTargets = 1;
+
+	/** 번개 3단계: 연쇄 피해 배율 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Element|Synergy", meta = (ClampMin = "1.0"))
+	float SynergyLightningChainDamageMultiplier = 2.0f;
+
+	// ==========================================
 	// ★ 런타임 API
 	// ==========================================
 	/** ARLCharacter::ReceiveCustomDamage에서 호출. Element가 비어 있으면 아무 것도 하지 않습니다. */
 	void ProcessElementalDamage(const FRLDamageData& DamageData, float FinalDamageAmount);
+
+	/**
+	 * 시너지 1단계 확률 발동 (ARLCharacter::ReceiveCustomDamage에서 속성 처리 뒤 호출).
+	 * SourceSkill이 있는 타격만, 같은 속성 타격은 건너뜀, 대상별·속성별 내부 쿨, 재진입 방지.
+	 */
+	void TrySynergyProcs(const FRLDamageData& DamageData, float FinalDamageAmount);
+
+	/** 지금 빙결 중인지 (냉기 3단계 받는 피해 증가 판정용) */
+	UFUNCTION(BlueprintPure, Category = "Element")
+	bool IsFrozen() const;
+
+	/** 이 공격자에게 받는 피해 배율 (냉기 3단계: 빙결 중 ×1.3, 그 외 1.0) */
+	float GetSynergyDamageTakenMultiplier(const AActor* DamageCauser) const;
 
 	/** 사망 / 초기화 시 모든 속성 상태이상과 타이머/GE를 정리합니다. */
 	UFUNCTION(BlueprintCallable, Category = "Element")
@@ -138,6 +200,18 @@ private:
 	void OnChillExpired();
 
 	ARLCharacter* GetOwnerRLCharacter() const;
+
+	/** 화염 3단계 전파: 화상 1스택 추가 (최대 스택 직전까지만 쌓여 전파로는 폭발하지 않음 → 연쇄 폭발 방지) */
+	void AddSpreadBurnStack(AActor* Causer, float ReferenceDamage);
+
+	/** 공격자의 해당 속성 시너지 단계 */
+	static int32 GetCauserElementTier(const AActor* Causer, const FGameplayTag& ElementTag);
+
+	// 시너지 확률 발동 마지막 시각 (속성 태그별, 내부 쿨 판정)
+	TMap<FGameplayTag, double> LastSynergyProcTime;
+
+	// 빙결이 끝나는 월드 시간 (냉기 3단계 판정)
+	double FrozenUntilTime = 0.0;
 
 	// 화염 런타임 상태
 	int32 BurnStacks = 0;

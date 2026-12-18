@@ -5,9 +5,24 @@
 #include "RLStatComponent.h"
 #include "RLCombatFeedbackSubsystem.h"
 #include "RLGameplayTags.h"
+#include "RLSynergyLibrary.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
+
+namespace
+{
+	// 시너지 확률 발동 재진입 방지 (발동 피해 → 다시 ReceiveCustomDamage → 다시 발동 차단)
+	bool GInSynergyProc = false;
+
+	FGameplayTag ElementToSynergyTag(const FGameplayTag& ElementTag)
+	{
+		if (ElementTag == RLGameplayTags::Skill_Element_Fire) return RLGameplayTags::Synergy_Fire;
+		if (ElementTag == RLGameplayTags::Skill_Element_Ice) return RLGameplayTags::Synergy_Ice;
+		if (ElementTag == RLGameplayTags::Skill_Element_Lightning) return RLGameplayTags::Synergy_Lightning;
+		return FGameplayTag();
+	}
+}
 
 URLElementStatusComponent::URLElementStatusComponent()
 {
@@ -45,6 +60,9 @@ void URLElementStatusComponent::ClearAllStatuses()
 	ChillStacks = 0;
 	LastIceCauser.Reset();
 	ClearChillSlowEffect();
+
+	FrozenUntilTime = 0.0;
+	LastSynergyProcTime.Reset();
 
 	if (bHadBurn)
 	{
@@ -133,7 +151,9 @@ void URLElementStatusComponent::OnBurnTick()
 		}
 	}
 
-	const float DamagePerStack = FMath::Max(BurnMinTickDamagePerStack, LastFireDamageReference * BurnTickDamageRatioPerStack) * FireEnhancementMultiplier;
+	// 화염 시너지 2단계: 화상 피해 ×1.5
+	const float SynergyBurnScale = GetCauserElementTier(LastFireCauser.Get(), RLGameplayTags::Skill_Element_Fire) >= 2 ? SynergyBurnDamageMultiplier : 1.0f;
+	const float DamagePerStack = FMath::Max(BurnMinTickDamagePerStack, LastFireDamageReference * BurnTickDamageRatioPerStack) * FireEnhancementMultiplier * SynergyBurnScale;
 
 	FRLDamageData BurnTickDamage;
 	BurnTickDamage.BaseDamage = DamagePerStack * BurnStacks;
@@ -192,7 +212,11 @@ void URLElementStatusComponent::TriggerFireExplosion()
 	}
 	const float FireDamageScale = 1.0f + (FireEnhancementPercent / 100.0f);
 	const float EffectiveExplosionRadius = FireExplosionRadius * FMath::Clamp(1.0f + (FireEnhancementPercent / 200.0f), 1.0f, 2.0f);
-	const float ExplosionDamageAmount = FMath::Max(BurnMinTickDamagePerStack * FireMaxStacks, LastFireDamageReference * FireExplosionDamageMultiplier) * FireDamageScale;
+	// 화염 시너지 2단계: 폭발 피해 ×1.5 / 3단계: 주변 적에게 화상 전파
+	const int32 CauserFireTier = GetCauserElementTier(Causer, RLGameplayTags::Skill_Element_Fire);
+	const float SynergyExplosionScale = CauserFireTier >= 2 ? SynergyBurnDamageMultiplier : 1.0f;
+	const float ExplosionDamageAmount = FMath::Max(BurnMinTickDamagePerStack * FireMaxStacks, LastFireDamageReference * FireExplosionDamageMultiplier) * FireDamageScale * SynergyExplosionScale;
+	const float SpreadReferenceDamage = LastFireDamageReference;
 
 	OnBurnExpired();
 
@@ -253,6 +277,47 @@ void URLElementStatusComponent::TriggerFireExplosion()
 			Target->ReceiveCustomDamageAtLocation(ExplosionDamage, ExplosionOrigin);
 		}
 	}
+
+	// 화염 시너지 3단계: 폭발에 휘말린 주변 적에게 화상 1스택 전파 (전파로는 폭발하지 않아 연쇄 폭발 없음)
+	if (CauserFireTier >= 3)
+	{
+		for (ARLCharacter* Target : Targets)
+		{
+			if (!IsValid(Target) || Target == OwnerChar || (Target->GetHealthComponent() && Target->GetHealthComponent()->bIsDead))
+			{
+				continue;
+			}
+			if (URLElementStatusComponent* TargetElement = Target->GetElementStatusComponent())
+			{
+				TargetElement->AddSpreadBurnStack(Causer, SpreadReferenceDamage);
+			}
+		}
+	}
+}
+
+void URLElementStatusComponent::AddSpreadBurnStack(AActor* Causer, float ReferenceDamage)
+{
+	ARLCharacter* OwnerChar = GetOwnerRLCharacter();
+	UWorld* World = GetWorld();
+	if (!OwnerChar || !World || (OwnerChar->GetHealthComponent() && OwnerChar->GetHealthComponent()->bIsDead))
+	{
+		return;
+	}
+
+	// 최대 스택 직전까지만 쌓음 → 전파만으로는 폭발하지 않음 (다음 직접 화염 타격에서 폭발)
+	const int32 SpreadCap = FMath::Max(1, FireMaxStacks - 1);
+	BurnStacks = FMath::Max(BurnStacks, FMath::Min(BurnStacks + 1, SpreadCap));
+	LastFireDamageReference = FMath::Max(LastFireDamageReference, ReferenceDamage);
+	LastFireCauser = Causer;
+
+	OnElementStackChanged.Broadcast(RLGameplayTags::Skill_Element_Fire, BurnStacks, FireMaxStacks);
+
+	FTimerManager& TM = World->GetTimerManager();
+	TM.SetTimer(BurnExpireTimerHandle, this, &URLElementStatusComponent::OnBurnExpired, BurnDuration, false);
+	if (!TM.IsTimerActive(BurnTickTimerHandle))
+	{
+		TM.SetTimer(BurnTickTimerHandle, this, &URLElementStatusComponent::OnBurnTick, BurnTickInterval, true);
+	}
 }
 
 // ========================================================
@@ -284,7 +349,9 @@ void URLElementStatusComponent::HandleIceHit(const FRLDamageData& DamageData, fl
 				IceEnhancementScale += FMath::Max(0.0f, CauserStat->IceEnhancement) / 100.0f;
 			}
 		}
-		const float EffectiveFreezeDuration = FreezeDuration * IceEnhancementScale;
+		// 냉기 시너지 2단계: 빙결 시간 ×1.5
+		const float SynergyFreezeScale = GetCauserElementTier(DamageData.DamageCauser, RLGameplayTags::Skill_Element_Ice) >= 2 ? SynergyFreezeDurationMultiplier : 1.0f;
+		const float EffectiveFreezeDuration = FreezeDuration * IceEnhancementScale * SynergyFreezeScale;
 
 		// 일반/비보스 대상: 5스택 도달 → 빙결(기존 스턴 경로 재사용) + 스택 초기화
 		OnChillExpired();
@@ -297,6 +364,7 @@ void URLElementStatusComponent::HandleIceHit(const FRLDamageData& DamageData, fl
 
 		OnElementReactionTriggered.Broadcast(RLGameplayTags::Skill_Element_Ice, OwnerChar->GetActorLocation());
 		OwnerChar->ApplyStun(EffectiveFreezeDuration);
+		FrozenUntilTime = World->GetTimeSeconds() + EffectiveFreezeDuration;
 		return;
 	}
 
@@ -436,11 +504,15 @@ void URLElementStatusComponent::HandleLightningHit(const FRLDamageData& DamageDa
 			LightningEnhancementLevel = FMath::Max(0.0f, CauserStat->LightningEnhancement);
 		}
 	}
-	const int32 EffectiveMaxTargets = LightningChainMaxTargets + FMath::FloorToInt(LightningEnhancementLevel);
+	// 번개 시너지 2단계: 연쇄 대상 +1 / 3단계: 연쇄 피해 ×2
+	const int32 CauserLightningTier = GetCauserElementTier(DamageData.DamageCauser, RLGameplayTags::Skill_Element_Lightning);
+	const int32 EffectiveMaxTargets = LightningChainMaxTargets + FMath::FloorToInt(LightningEnhancementLevel)
+		+ (CauserLightningTier >= 2 ? SynergyLightningBonusTargets : 0);
 	const float EffectiveChainRatio = LightningChainDamageRatio + (0.10f * LightningEnhancementLevel);
 
 	const int32 NumToChain = FMath::Min(EffectiveMaxTargets, Candidates.Num());
-	const float ChainDamageAmount = FinalDamageAmount * EffectiveChainRatio;
+	const float ChainDamageAmount = FinalDamageAmount * EffectiveChainRatio
+		* (CauserLightningTier >= 3 ? SynergyLightningChainDamageMultiplier : 1.0f);
 
 	if (GEngine)
 	{
@@ -470,6 +542,143 @@ void URLElementStatusComponent::HandleLightningHit(const FRLDamageData& DamageDa
 				FeedbackSub->PushDamageContext(DamageData.DamageCauser, ChainDamage, nullptr);
 			}
 			Target->ReceiveCustomDamageAtLocation(ChainDamage, Origin);
+		}
+	}
+}
+
+// ========================================================
+// 시너지 단계 효과 (단계는 공격자 = 플레이어 기준)
+// ========================================================
+int32 URLElementStatusComponent::GetCauserElementTier(const AActor* Causer, const FGameplayTag& ElementTag)
+{
+	const FGameplayTag SynergyTag = ElementToSynergyTag(ElementTag);
+	return SynergyTag.IsValid() ? URLSynergyLibrary::GetSynergyTierForActor(Causer, SynergyTag) : 0;
+}
+
+bool URLElementStatusComponent::IsFrozen() const
+{
+	const UWorld* World = GetWorld();
+	return World && World->GetTimeSeconds() < FrozenUntilTime;
+}
+
+float URLElementStatusComponent::GetSynergyDamageTakenMultiplier(const AActor* DamageCauser) const
+{
+	// 냉기 시너지 3단계: 빙결된 적이 받는 피해 ×1.3 (보스는 빙결 면역이라 해당 없음)
+	if (IsFrozen() && GetCauserElementTier(DamageCauser, RLGameplayTags::Skill_Element_Ice) >= 3)
+	{
+		return SynergyFrozenDamageTakenMultiplier;
+	}
+	return 1.0f;
+}
+
+void URLElementStatusComponent::TrySynergyProcs(const FRLDamageData& DamageData, float FinalDamageAmount)
+{
+	// 스킬에서 나온 원본 타격만 발동 (화상 틱 / 폭발 / 연쇄 / 발동 피해는 SourceSkill이 비어 있음) + 재진입 방지
+	if (GInSynergyProc || !DamageData.SourceSkill || !DamageData.DamageCauser || FinalDamageAmount <= 0.0f)
+	{
+		return;
+	}
+
+	ARLCharacter* OwnerChar = GetOwnerRLCharacter();
+	UWorld* World = GetWorld();
+	auto IsOwnerDead = [OwnerChar]()
+	{
+		return !IsValid(OwnerChar) || (OwnerChar->GetHealthComponent() && OwnerChar->GetHealthComponent()->bIsDead);
+	};
+	if (!World || IsOwnerDead())
+	{
+		return;
+	}
+
+	TGuardValue<bool> ProcGuard(GInSynergyProc, true);
+
+	AActor* Causer = DamageData.DamageCauser;
+	const ARLCharacter* CauserChar = Cast<ARLCharacter>(Causer);
+	const URLStatComponent* CauserStat = CauserChar ? CauserChar->GetStatComponent() : nullptr;
+	const double Now = World->GetTimeSeconds();
+
+	struct FSynergyProc
+	{
+		FGameplayTag Element;
+		float Chance;
+	};
+	const FSynergyProc Procs[] = {
+		{ RLGameplayTags::Skill_Element_Fire, SynergyFireProcChance },
+		{ RLGameplayTags::Skill_Element_Ice, SynergyIceProcChance },
+		{ RLGameplayTags::Skill_Element_Lightning, SynergyLightningProcChance }
+	};
+
+	for (const FSynergyProc& Proc : Procs)
+	{
+		if (IsOwnerDead())
+		{
+			return;
+		}
+
+		// 같은 속성 타격은 원래 속성 효과가 이미 들어갔으므로 건너뜀
+		if (DamageData.Element == Proc.Element)
+		{
+			continue;
+		}
+		if (GetCauserElementTier(Causer, Proc.Element) < 1)
+		{
+			continue;
+		}
+		// 대상별·속성별 내부 쿨
+		if (const double* LastTime = LastSynergyProcTime.Find(Proc.Element))
+		{
+			if (Now - *LastTime < SynergyProcInternalCooldown)
+			{
+				continue;
+			}
+		}
+		if (FMath::FRand() >= Proc.Chance)
+		{
+			continue;
+		}
+		LastSynergyProcTime.Add(Proc.Element, Now);
+
+		// 확률 발동 피해에도 공격자의 속성 피해%를 적용
+		const float ElementBonusScale = 1.0f + (CauserStat ? CauserStat->GetElementDamageBonusPercent(Proc.Element) : 0.0f) / 100.0f;
+		const float ReferenceDamage = FinalDamageAmount * ElementBonusScale;
+
+		FRLDamageData ProcData;
+		ProcData.DamageCauser = Causer;
+		ProcData.Element = Proc.Element;
+		ProcData.BaseDamage = ReferenceDamage;
+		ProcData.KnockbackForce = 0.0f;
+		ProcData.HitStopDuration = 0.0f;
+
+		if (Proc.Element == RLGameplayTags::Skill_Element_Fire)
+		{
+			// 화염: 화상 1스택 (5스택이면 기존 규칙대로 폭발)
+			HandleFireHit(ProcData, ReferenceDamage);
+		}
+		else if (Proc.Element == RLGameplayTags::Skill_Element_Ice)
+		{
+			// 냉기: 약한 냉기 피해 (Element를 비워 스택 중복/재발동 방지) + 둔화 1스택
+			FRLDamageData IceProcDamage;
+			IceProcDamage.BaseDamage = FinalDamageAmount * SynergyIceProcDamageRatio * ElementBonusScale;
+			IceProcDamage.KnockbackForce = 0.0f;
+			IceProcDamage.HitStopDuration = 0.0f;
+			IceProcDamage.DamageCauser = Causer;
+			IceProcDamage.Element = FGameplayTag();
+
+			if (URLCombatFeedbackSubsystem* FeedbackSub = URLCombatFeedbackSubsystem::Get(this))
+			{
+				FeedbackSub->PushDamageContext(Causer, IceProcDamage, nullptr);
+			}
+			OwnerChar->ReceiveCustomDamageAtLocation(IceProcDamage, OwnerChar->GetActorLocation());
+
+			if (!IsOwnerDead())
+			{
+				HandleIceHit(ProcData, ReferenceDamage);
+			}
+		}
+		else if (Proc.Element == RLGameplayTags::Skill_Element_Lightning)
+		{
+			// 번개: 이 타격 피해 기준 연쇄 (연쇄 피해는 Element/SourceSkill이 비어 있어 다시 발동하지 않음)
+			HandleLightningHit(ProcData, ReferenceDamage);
 		}
 	}
 }

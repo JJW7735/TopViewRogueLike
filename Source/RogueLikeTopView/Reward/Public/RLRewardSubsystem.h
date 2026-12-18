@@ -11,6 +11,7 @@ class URLAugmentData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnRewardAppliedSignature, ARLCharacter*, TargetCharacter, const FRLRewardData&, Reward);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnAcquiredRewardsChangedSignature);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnSynergyTierChangedSignature, FGameplayTag, SynergyTag, int32, NewTier, int32, OldTier);
 
 /**
  * 로그라이크 보상 풀 관리, 무작위 3지선다 카드 추첨, 보상 효과 적용을 총괄하는 서브시스템
@@ -35,9 +36,10 @@ public:
 	TArray<FRLRewardData> RollRewards(int32 Count = 3);
 
 	/**
-	 * 캐릭터의 보유 속성을 반영해 무작위 N개의 보상 카드를 추첨합니다 (레벨업/일반 상자용).
-	 * - 보유하지 않은 속성 전용 카드는 제외해 낭비 카드를 막습니다.
-	 * - 보유 중인 속성의 피해 증가/속성 강화 카드는 ElementSynergyWeightBonusPerSkill 배율로 가중치가 상승합니다.
+	 * 무작위 N개의 보상 카드를 추첨합니다 (레벨업/일반 상자용).
+	 * - 속성 카드도 속성 스킬 보유와 관계없이 누구나 나옵니다.
+	 * - 가중치: SelectionWeight × GetSynergyWeightMultiplier(카드 시너지 태그)
+	 * - 한 번에 뽑는 카드끼리 같은 시너지 태그는 최대 1장 (후보가 부족하면 예외 허용)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Reward")
 	TArray<FRLRewardData> RollRewardsForCharacter(ARLCharacter* Character, int32 Count = 3);
@@ -45,15 +47,28 @@ public:
 	/**
 	 * ★ 증강 3지선다 추첨:
 	 * (증강이 아직 없는 슬롯 × 조건을 통과하는 증강) 중 서로 다른 증강을
-	 * 증강 DA의 SelectionWeight + 보유 속성 시너지 보정 가중치로 최대 Count개 뽑아 FRLRewardData 카드 배열로 반환합니다.
+	 * 증강 DA의 SelectionWeight × GetSynergyWeightMultiplier 가중치로 최대 Count개 뽑아 FRLRewardData 카드 배열로 반환합니다.
+	 * 일반 카드와 같이 한 번에 같은 시너지 태그는 최대 1장 (후보가 부족하면 예외 허용).
 	 * 붙일 수 있는 증강/슬롯이 없으면 빈 배열을 반환합니다 (호출 측에서 일반 카드로 폴백).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Reward|Augment")
 	TArray<FRLRewardData> RollAugments(ARLCharacter* Character, int32 Count = 3);
 
-	/** 보유한 같은 속성 스킬 1개당 해당 속성 증강의 추첨 가중치 추가 배율 (1.5 = 1개 보유 시 2.5배, 2개 보유 시 4.0배) */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reward|Augment", meta = (ClampMin = "0.0"))
-	float ElementSynergyWeightBonusPerSkill = 1.5f;
+	/** 이미 고른 같은 시너지 태그 1장당 추첨 가중치 증가량 (0.25 = +25%/장) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reward|Synergy", meta = (ClampMin = "0.0"))
+	float SynergyWeightBonusPerCard = 0.25f;
+
+	/** 시너지 가중치 상한 배율 (2.0 = 최대 2배) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reward|Synergy", meta = (ClampMin = "1.0"))
+	float SynergyWeightMaxMultiplier = 2.0f;
+
+	/** 최종 단계를 찍은 태그의 추첨 가중치 배율 (0.5 = 기본 확률의 절반, 보정 없음) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reward|Synergy", meta = (ClampMin = "0.0"))
+	float MaxTierWeightMultiplier = 0.5f;
+
+	/** 해당 시너지 태그 카드/증강의 추첨 가중치 배율 (태그 없음 = 1.0) */
+	UFUNCTION(BlueprintPure, Category = "Reward|Synergy", meta = (GameplayTagFilter = "Synergy"))
+	float GetSynergyWeightMultiplier(FGameplayTag SynergyTag) const;
 
 	/** 외부 증강 DataAsset을 풀에 수동 등록합니다 (기본은 /Game/DataAsset/Augment/ 자동 스캔). */
 	UFUNCTION(BlueprintCallable, Category = "Reward|Augment")
@@ -93,6 +108,32 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Reward|Synergy", meta = (GameplayTagFilter = "Synergy"))
 	int32 GetSynergyCount(FGameplayTag SynergyTag) const;
 
+	/** 해당 시너지 태그의 현재 단계 (0 = 1단계 미만, 단계 숫자는 URLSynergyLibrary) */
+	UFUNCTION(BlueprintPure, Category = "Reward|Synergy", meta = (GameplayTagFilter = "Synergy"))
+	int32 GetSynergyTier(FGameplayTag SynergyTag) const;
+
+	/**
+	 * [테스트] 해당 태그 카드를 Count장 고른 것처럼 획득 기록에 더합니다. (스탯 효과 없는 테스트용 카드)
+	 * 실제 획득과 같이 OnAcquiredRewardsChanged → 효과 재계산, OnSynergyTierChanged → 단계 알림이 나갑니다.
+	 * 획득 기록에 남으므로 스테이지 이동/저장에도 유지됩니다. 콘솔: ARLCharacter::TestAddSynergy
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cheat|Synergy", meta = (GameplayTagFilter = "Synergy"))
+	void DebugAddSynergyCount(FGameplayTag SynergyTag, int32 Count);
+
+	/** [테스트] DebugAddSynergyCount로 더한 개수만 지웁니다. (실제로 고른 카드는 유지, 단계 알림 없음) Tag가 비면 전체 */
+	UFUNCTION(BlueprintCallable, Category = "Cheat|Synergy", meta = (GameplayTagFilter = "Synergy"))
+	void DebugResetSynergyCounts(FGameplayTag SynergyTag);
+
+	/** "Fire" / "화염" / "Synergy.Fire" 같은 입력을 시너지 태그로 바꿉니다. 못 찾으면 빈 태그 */
+	static FGameplayTag FindSynergyTagByName(const FString& Name);
+
+	/**
+	 * 카드/증강을 골라서 시너지 단계가 바뀌었을 때 방송 (예: "화염 시너지 1단계!" 알림).
+	 * 이어하기 복원 / 새 런 초기화로 바뀐 경우에는 방송하지 않습니다. (효과 재계산은 OnAcquiredRewardsChanged 사용)
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "Reward|Synergy")
+	FOnSynergyTierChangedSignature OnSynergyTierChanged;
+
 	/**
 	 * 시너지 태그가 생기기 전 세이브의 카드처럼 태그가 빈 보상에 태그를 채웁니다.
 	 * 증강은 증강 DA에서, 일반 카드는 보상 풀의 같은 RewardID에서 가져옵니다. (상점 축복은 풀에 없어 빈 채로 유지)
@@ -129,6 +170,12 @@ protected:
 	TArray<FRLAcquiredReward> AcquiredRewards;
 
 	void RecordAcquiredReward(const FRLRewardData& Reward);
+
+	// 마지막으로 확인한 태그별 시너지 단계 (단계 변화 감지용)
+	TMap<FGameplayTag, int32> CachedSynergyTiers;
+
+	/** 태그별 단계를 다시 계산해 캐시를 갱신합니다. bBroadcast면 바뀐 태그마다 OnSynergyTierChanged 방송 */
+	void RefreshSynergyTiers(bool bBroadcast);
 
 	/** 태그별 고른 개수를 로그로 남깁니다 (시너지 확인용). */
 	void LogSynergyCounts(const TCHAR* Context) const;

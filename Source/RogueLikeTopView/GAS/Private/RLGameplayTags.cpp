@@ -41,6 +41,7 @@ namespace RLGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Stat_FireEnhancement, "Data.Stat.FireEnhancement", "SetByCaller: 화염 속성 강화(%) 증감량");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Stat_IceEnhancement, "Data.Stat.IceEnhancement", "SetByCaller: 냉기 속성 강화(%) 증감량");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Stat_LightningEnhancement, "Data.Stat.LightningEnhancement", "SetByCaller: 번개 속성 강화(연쇄 단계) 증감량");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Stat_CooldownReduction, "Data.Stat.CooldownReduction", "SetByCaller: 스킬 쿨타임 감소율(%) 증감량");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Skill_Release, "GameplayCue.Skill.Release", "스킬 발동 이펙트 (1회, 스킬 데이터의 ReleaseVFX)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Skill_Charge, "GameplayCue.Skill.Charge", "캐스팅/차지 중 이펙트 (지속, 스킬 데이터의 ChargeVFX)");

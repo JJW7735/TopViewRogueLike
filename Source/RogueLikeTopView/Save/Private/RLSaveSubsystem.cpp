@@ -19,6 +19,7 @@
 #include "RLRewardChest.h"
 #include "RLPlayerController.h"
 #include "RLRewardSubsystem.h"
+#include "RLSynergyComponent.h"
 
 void URLSaveSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -1185,6 +1186,16 @@ void URLSaveSubsystem::ApplyPlayerData(ARLCharacter* PlayerCharacter, const FRLR
 		StatComp->NotifyStatsChanged();
 	}
 
+	// 2-1. 버프 획득 기록 복원 (인벤토리 버프 탭 + 시너지 개수)
+	//   체력 복원보다 먼저: 시너지 효과(수호 최대 체력 +15% 등)가 여기서 다시 걸려야
+	//   저장된 현재 체력이 기본 최대 체력에 clamp되어 깎이지 않습니다.
+	//   스탯/인벤토리 복원 뒤: 퍼센트 보너스가 복원된 기본값 기준으로 계산됩니다.
+	URLRewardSubsystem* RewardSys = URLRewardSubsystem::GetRewardSubsystem(PlayerCharacter);
+	if (RewardSys)
+	{
+		RewardSys->RestoreAcquiredRewards(InData.AcquiredRewards);
+	}
+
 	// 3. 체력 복원
 	if (HealthComp)
 	{
@@ -1194,6 +1205,15 @@ void URLSaveSubsystem::ApplyPlayerData(ARLCharacter* PlayerCharacter, const FRLR
 			MaxHealthBase -= HealthComp->MaxHealth - HealthComp->GetMaxHealthBase();
 		}
 		HealthComp->RestoreHealthDirect(InData.Health.CurrentHealth, MaxHealthBase);
+
+		// 3-1. 시너지 효과 재계산: 2-1 시점에는 최대 체력 기본값이 아직 스폰 기본값이라
+		//   수호 +15% 같은 퍼센트 보너스가 작게 걸려 있음 → 복원된 기본값으로 다시 계산한 뒤
+		//   현재 체력을 한 번 더 넣어서(위에서 작은 최대치에 잘렸을 수 있음) 저장 당시 값과 맞춥니다.
+		if (URLSynergyComponent* SynergyComp = PlayerCharacter->GetSynergyComponent())
+		{
+			SynergyComp->RecalculateSynergyEffects();
+			HealthComp->RestoreHealthDirect(InData.Health.CurrentHealth, MaxHealthBase);
+		}
 	}
 
 	// 4. 스킬 복원 (원본 장착 → 기존 증강 자동 정리 → 저장된 증강 1회만 재적용하여 중복 적용 방지)
@@ -1223,17 +1243,21 @@ void URLSaveSubsystem::ApplyPlayerData(ARLCharacter* PlayerCharacter, const FRLR
 		}
 	}
 
-	// 5. 미선택 레벨업 보상 카드 복원
+	// 5. 미선택 레벨업 보상 카드 복원 (시너지 태그가 생기기 전 세이브의 카드는 태그를 채워서 복원)
 	if (InData.PendingLevelUpRewardCount > 0)
 	{
-		PlayerCharacter->RestorePendingLevelUpRewards(InData.PendingLevelUpRewardCount, InData.PendingLevelUpRewards);
+		TArray<FRLRewardData> PendingRewards = InData.PendingLevelUpRewards;
+		if (RewardSys)
+		{
+			for (FRLRewardData& PendingReward : PendingRewards)
+			{
+				RewardSys->FillMissingSynergyTag(PendingReward);
+			}
+		}
+		PlayerCharacter->RestorePendingLevelUpRewards(InData.PendingLevelUpRewardCount, PendingRewards);
 	}
 
-	// 5-1. 버프 획득 기록 복원 (인벤토리 버프 탭)
-	if (URLRewardSubsystem* RewardSys = URLRewardSubsystem::GetRewardSubsystem(PlayerCharacter))
-	{
-		RewardSys->RestoreAcquiredRewards(InData.AcquiredRewards);
-	}
+	// (5-1. 버프 획득 기록 복원은 체력 복원 앞 2-1로 이동)
 
 	// 6. 미개봉 보상 상자 복원 (이미 같은 위치에 미개봉 상자가 있으면 중복 스폰 방지)
 	if (InData.UnopenedChests.Num() > 0)

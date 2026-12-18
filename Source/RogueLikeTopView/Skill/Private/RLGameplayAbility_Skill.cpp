@@ -105,6 +105,14 @@ void URLGameplayAbility_Skill::ApplyCooldown(const FGameplayAbilitySpecHandle Ha
 			EffectiveCooldown = Skill->Cooldown / FMath::Max(StatComp->AttackSpeed, 0.1f);
 		}
 	}
+	// Q/W/E/R 스킬은 쿨타임 감소율(%) 적용 (시너지 비전 등)
+	else if (Caster)
+	{
+		if (const URLStatComponent* StatComp = Caster->GetStatComponent())
+		{
+			EffectiveCooldown *= 1.0f - (StatComp->GetCooldownReductionPercent() / 100.0f);
+		}
+	}
 
 	const FGameplayEffectSpecHandle CooldownSpec = MakeOutgoingGameplayEffectSpec(URLGE_SkillCooldown::StaticClass(), GetAbilityLevel());
 	if (CooldownSpec.IsValid())

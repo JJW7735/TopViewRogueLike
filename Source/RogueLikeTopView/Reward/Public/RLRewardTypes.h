@@ -51,7 +51,8 @@ enum class ERLTargetStat : uint8
 	LightningDamageBonus    UMETA(DisplayName = "번개 피해 증가(%)"),
 	FireEnhancement         UMETA(DisplayName = "화염 강화(%)"),
 	IceEnhancement          UMETA(DisplayName = "냉기 강화(%)"),
-	LightningEnhancement    UMETA(DisplayName = "번개 강화(연쇄)")
+	LightningEnhancement    UMETA(DisplayName = "번개 강화(연쇄)"),
+	CooldownReduction       UMETA(DisplayName = "쿨타임 감소(%)")  // ★ 맨 끝에만 추가 (기존 에셋의 enum 값 유지)
 };
 
 /**

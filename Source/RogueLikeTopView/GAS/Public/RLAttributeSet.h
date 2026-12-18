@@ -124,6 +124,11 @@ public:
 	FGameplayAttributeData LightningEnhancement;
 	RL_ATTRIBUTE_ACCESSORS(URLAttributeSet, LightningEnhancement)
 
+	// 스킬 쿨타임 감소율 (%, 0~80). Q/W/E/R 스킬에만 적용 (평타는 공격 속도 기준). 시너지(비전) 등에서 사용
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData CooldownReduction;
+	RL_ATTRIBUTE_ACCESSORS(URLAttributeSet, CooldownReduction)
+
 	// ==========================================
 	// ★ 메타 어트리뷰트 (저장되지 않는 임시 값)
 	// ==========================================

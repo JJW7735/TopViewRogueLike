@@ -175,6 +175,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stats|Element", meta = (ClampMin = "0.0"))
 	float LightningEnhancement = 0.0f;
 
+	/** 스킬 쿨타임 감소율(%, 0~80). Q/W/E/R 스킬 쿨타임에 (1 - 값/100) 배율로 적용 */
+	UFUNCTION(BlueprintPure, Category = "Stats|Combat")
+	float GetCooldownReductionPercent() const;
+
 	/** 해당 속성 태그(Skill.Element.*)에 대한 피해 증가율(%) 반환 */
 	UFUNCTION(BlueprintPure, Category = "Stats|Element")
 	float GetElementDamageBonusPercent(const FGameplayTag& ElementTag) const;

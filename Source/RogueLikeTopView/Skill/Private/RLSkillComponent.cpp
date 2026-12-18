@@ -53,6 +53,7 @@ void URLSkillComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	// 쿨타임 UI 브로드캐스트 (BP_RLCharacter가 바인딩)
 	const URLStatComponent* StatComp = OwnerCharacter ? OwnerCharacter->GetStatComponent() : nullptr;
 	const float AttackSpeedRate = StatComp ? FMath::Max(StatComp->AttackSpeed, 0.1f) : 1.0f;
+	const float CooldownRate = StatComp ? (1.0f - StatComp->GetCooldownReductionPercent() / 100.0f) : 1.0f;
 
 	for (const auto& Pair : EquippedSkills)
 	{
@@ -60,7 +61,7 @@ void URLSkillComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 		{
 			const float MaxCooldown = (Pair.Key == ESkillSlot::Slot_LMB)
 				? (Skill->Cooldown / AttackSpeedRate)
-				: Skill->Cooldown;
+				: Skill->Cooldown * CooldownRate;
 			OnSkillCooldownChanged.Broadcast(Pair.Key, GetRemainingCooldown(Pair.Key), MaxCooldown);
 		}
 	}

@@ -53,6 +53,7 @@ FGameplayAttribute URLStatComponent::GetAttributeForStat(ERLTargetStat Stat)
 	case ERLTargetStat::FireEnhancement:      return URLAttributeSet::GetFireEnhancementAttribute();
 	case ERLTargetStat::IceEnhancement:       return URLAttributeSet::GetIceEnhancementAttribute();
 	case ERLTargetStat::LightningEnhancement: return URLAttributeSet::GetLightningEnhancementAttribute();
+	case ERLTargetStat::CooldownReduction:    return URLAttributeSet::GetCooldownReductionAttribute();
 	default:                                  return FGameplayAttribute(); // MaxHealth / HealPercent는 RLHealthComponent 담당
 	}
 }
@@ -145,6 +146,13 @@ void URLStatComponent::SyncFromAttributes()
 	FireEnhancement = AbilitySystemComp->GetNumericAttribute(URLAttributeSet::GetFireEnhancementAttribute());
 	IceEnhancement = AbilitySystemComp->GetNumericAttribute(URLAttributeSet::GetIceEnhancementAttribute());
 	LightningEnhancement = AbilitySystemComp->GetNumericAttribute(URLAttributeSet::GetLightningEnhancementAttribute());
+}
+
+float URLStatComponent::GetCooldownReductionPercent() const
+{
+	// 세이브/스탯창 목록(GetCombatStats)에 없는 스탯이라 미러 변수 없이 어트리뷰트를 직접 읽습니다.
+	const float Value = AbilitySystemComp ? AbilitySystemComp->GetNumericAttribute(URLAttributeSet::GetCooldownReductionAttribute()) : 0.0f;
+	return FMath::Clamp(Value, 0.0f, 80.0f);
 }
 
 float URLStatComponent::GetElementDamageBonusPercent(const FGameplayTag& ElementTag) const

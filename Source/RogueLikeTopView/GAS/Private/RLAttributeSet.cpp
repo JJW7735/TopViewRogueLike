@@ -20,6 +20,7 @@ URLAttributeSet::URLAttributeSet()
 	InitFireEnhancement(0.0f);
 	InitIceEnhancement(0.0f);
 	InitLightningEnhancement(0.0f);
+	InitCooldownReduction(0.0f);
 	InitIncomingDamage(0.0f);
 }
 
@@ -41,7 +42,7 @@ void URLAttributeSet::ClampAttribute(const FGameplayAttribute& Attribute, float&
 	{
 		NewValue = FMath::Max(NewValue, 1.0f);
 	}
-	else if (Attribute == GetDamageReductionAttribute())
+	else if (Attribute == GetDamageReductionAttribute() || Attribute == GetCooldownReductionAttribute())
 	{
 		NewValue = FMath::Clamp(NewValue, 0.0f, 80.0f);
 	}

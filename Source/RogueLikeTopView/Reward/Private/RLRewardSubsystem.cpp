@@ -8,6 +8,7 @@
 #include "RogueLikeTopView.h"
 #include "RLRewardDataAsset.h"
 #include "RLItemPoolDataAsset.h"
+#include "RLSynergyLibrary.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/Engine.h"
@@ -63,59 +64,25 @@ void URLRewardSubsystem::RegisterRewardDataAsset(URLRewardDataAsset* DataAsset)
 
 namespace
 {
-	FGameplayTag GetRewardElementTag(const FRLRewardData& Reward)
+	// 가중치 랜덤 선택: Weights와 같은 길이의 후보 중 하나의 인덱스를 반환
+	int32 PickWeightedIndex(const TArray<float>& Weights)
 	{
-		for (const FRLStatBonus& Bonus : Reward.StatBonuses)
+		float TotalWeight = 0.0f;
+		for (const float W : Weights)
 		{
-			switch (Bonus.TargetStat)
-			{
-			case ERLTargetStat::FireDamageBonus:
-			case ERLTargetStat::FireEnhancement:
-				return RLGameplayTags::Skill_Element_Fire;
-			case ERLTargetStat::IceDamageBonus:
-			case ERLTargetStat::IceEnhancement:
-				return RLGameplayTags::Skill_Element_Ice;
-			case ERLTargetStat::LightningDamageBonus:
-			case ERLTargetStat::LightningEnhancement:
-				return RLGameplayTags::Skill_Element_Lightning;
-			default:
-				break;
-			}
-		}
-		return FGameplayTag();
-	}
-
-	TMap<FGameplayTag, int32> CollectOwnedElementCounts(const ARLCharacter* Character)
-	{
-		TMap<FGameplayTag, int32> OwnedElementCounts;
-		const URLSkillComponent* SkillComp = Character ? Character->GetSkillComponent() : nullptr;
-		if (!SkillComp)
-		{
-			return OwnedElementCounts;
+			TotalWeight += W;
 		}
 
-		for (const TPair<ESkillSlot, URLSkillData*>& Pair : SkillComp->GetEquippedSkills())
+		float RandomWeight = FMath::FRandRange(0.0f, TotalWeight);
+		for (int32 i = 0; i < Weights.Num(); ++i)
 		{
-			if (!Pair.Value)
+			if (RandomWeight <= Weights[i])
 			{
-				continue;
+				return i;
 			}
-
-			FGameplayTag SlotElement = Pair.Value->GetElementTag();
-			if (!SlotElement.IsValid())
-			{
-				if (const URLAugmentData* AppliedAug = SkillComp->GetAppliedAugment(Pair.Key))
-				{
-					SlotElement = AppliedAug->GetElementTag();
-				}
-			}
-
-			if (SlotElement.IsValid())
-			{
-				OwnedElementCounts.FindOrAdd(SlotElement) += 1;
-			}
+			RandomWeight -= Weights[i];
 		}
-		return OwnedElementCounts;
+		return Weights.Num() - 1;
 	}
 }
 
@@ -139,45 +106,22 @@ TArray<FRLRewardData> URLRewardSubsystem::RollRewardsForCharacter(ARLCharacter* 
 		return SelectedRewards;
 	}
 
-	const bool bFilterByOwnedElements = (Character != nullptr);
-	const TMap<FGameplayTag, int32> OwnedElementCounts = bFilterByOwnedElements
-		? CollectOwnedElementCounts(Character)
-		: TMap<FGameplayTag, int32>();
-
-	auto IsRewardEligible = [&](int32 PoolIndex) -> bool
-	{
-		if (!bFilterByOwnedElements)
-		{
-			return true;
-		}
-		const FGameplayTag RewardElement = GetRewardElementTag(RewardPool[PoolIndex]);
-		if (!RewardElement.IsValid())
-		{
-			return true;
-		}
-		return OwnedElementCounts.FindRef(RewardElement) > 0;
-	};
-
+	// 가중치: 카드 기본 SelectionWeight × 고른 시너지 태그 개수 보정 (속성 스킬 보유 여부와는 무관)
 	auto ComputeEffectiveWeight = [&](int32 PoolIndex) -> float
 	{
-		float Weight = FMath::Max(0.1f, RewardPool[PoolIndex].SelectionWeight);
-		if (bFilterByOwnedElements)
-		{
-			const FGameplayTag RewardElement = GetRewardElementTag(RewardPool[PoolIndex]);
-			if (RewardElement.IsValid())
-			{
-				const int32 OwnedCount = OwnedElementCounts.FindRef(RewardElement);
-				if (OwnedCount > 0)
-				{
-					Weight *= (1.0f + FMath::Max(0.0f, ElementSynergyWeightBonusPerSkill) * static_cast<float>(OwnedCount));
-				}
-			}
-		}
-		return Weight;
+		return FMath::Max(0.1f, RewardPool[PoolIndex].SelectionWeight) * GetSynergyWeightMultiplier(RewardPool[PoolIndex].SynergyTag);
 	};
 
 	const int32 DesiredCount = FMath::Min(Count, RewardPool.Num());
 	TArray<int32> ChosenIndices;
+	TSet<FGameplayTag> UsedSynergyTags;
+
+	// 이번 추첨에서 아직 안 나온 시너지 태그인지 (태그 없는 카드는 항상 통과)
+	auto IsSynergyTagFree = [&](int32 PoolIndex) -> bool
+	{
+		const FGameplayTag& Tag = RewardPool[PoolIndex].SynergyTag;
+		return !Tag.IsValid() || !UsedSynergyTags.Contains(Tag);
+	};
 
 	for (int32 Slot = 0; Slot < DesiredCount; ++Slot)
 	{
@@ -202,55 +146,58 @@ TArray<FRLRewardData> URLRewardSubsystem::RollRewardsForCharacter(ARLCharacter* 
 			TargetRarity = ERLRewardRarity::Common;
 		}
 
-		// 2. 해당 희귀도에 속하고 아직 뽑히지 않은 후보 인덱스 수집
-		TArray<int32> Candidates;
-		for (int32 i = 0; i < RewardPool.Num(); ++i)
+		// 2. 후보 수집 (부족하면 조건을 단계적으로 완화)
+		//    ① 해당 희귀도 + 아직 안 나온 태그 → ② 아무 희귀도 + 아직 안 나온 태그 → ③ 아직 안 뽑힌 아무 카드
+		auto CollectCandidates = [&](bool bMatchRarity, bool bRequireFreeTag)
 		{
-			if (!ChosenIndices.Contains(i) && RewardPool[i].Rarity == TargetRarity && IsRewardEligible(i))
-			{
-				Candidates.Add(i);
-			}
-		}
-
-		// 해당 희귀도의 카드가 부족하면 아직 안 뽑힌 아무 카드나 후보로 선택
-		if (Candidates.Num() == 0)
-		{
+			TArray<int32> Result;
 			for (int32 i = 0; i < RewardPool.Num(); ++i)
 			{
-				if (!ChosenIndices.Contains(i) && IsRewardEligible(i))
+				if (ChosenIndices.Contains(i))
 				{
-					Candidates.Add(i);
+					continue;
 				}
+				if (bMatchRarity && RewardPool[i].Rarity != TargetRarity)
+				{
+					continue;
+				}
+				if (bRequireFreeTag && !IsSynergyTagFree(i))
+				{
+					continue;
+				}
+				Result.Add(i);
 			}
-		}
+			return Result;
+		};
 
+		TArray<int32> Candidates = CollectCandidates(true, true);
+		if (Candidates.Num() == 0)
+		{
+			Candidates = CollectCandidates(false, true);
+		}
+		if (Candidates.Num() == 0)
+		{
+			Candidates = CollectCandidates(false, false);
+		}
 		if (Candidates.Num() == 0)
 		{
 			break;
 		}
 
-		// 3. SelectionWeight + 보유 속성 시너지 기반 가중치 랜덤 선택
-		float TotalWeight = 0.0f;
-		for (int32 CandidateIndex : Candidates)
+		// 3. 가중치 랜덤 선택
+		TArray<float> Weights;
+		Weights.Reserve(Candidates.Num());
+		for (const int32 CandidateIndex : Candidates)
 		{
-			TotalWeight += ComputeEffectiveWeight(CandidateIndex);
+			Weights.Add(ComputeEffectiveWeight(CandidateIndex));
 		}
-
-		float RandomWeight = FMath::FRandRange(0.0f, TotalWeight);
-		int32 FinalChosenCandidate = Candidates[0];
-
-		for (int32 CandidateIndex : Candidates)
-		{
-			const float W = ComputeEffectiveWeight(CandidateIndex);
-			if (RandomWeight <= W)
-			{
-				FinalChosenCandidate = CandidateIndex;
-				break;
-			}
-			RandomWeight -= W;
-		}
+		const int32 FinalChosenCandidate = Candidates[PickWeightedIndex(Weights)];
 
 		ChosenIndices.Add(FinalChosenCandidate);
+		if (RewardPool[FinalChosenCandidate].SynergyTag.IsValid())
+		{
+			UsedSynergyTags.Add(RewardPool[FinalChosenCandidate].SynergyTag);
+		}
 		SelectedRewards.Add(RewardPool[FinalChosenCandidate]);
 	}
 
@@ -346,31 +293,13 @@ TArray<FRLRewardData> URLRewardSubsystem::RollAugments(ARLCharacter* Character, 
 		}
 	}
 
-	// 증강이 아직 붙지 않은 장착 슬롯 목록 & 현재 보유 속성 개수 집계 (속성 시너지 보정용)
+	// 증강이 아직 붙지 않은 장착 슬롯 목록
 	TArray<ESkillSlot> AvailableSlots;
-	TMap<FGameplayTag, int32> OwnedElementCounts;
 	for (const TPair<ESkillSlot, URLSkillData*>& Pair : SkillComp->GetEquippedSkills())
 	{
-		if (Pair.Value)
+		if (Pair.Value && !SkillComp->HasAugment(Pair.Key))
 		{
-			if (!SkillComp->HasAugment(Pair.Key))
-			{
-				AvailableSlots.Add(Pair.Key);
-			}
-
-			FGameplayTag SlotElement = Pair.Value->GetElementTag();
-			if (!SlotElement.IsValid())
-			{
-				if (const URLAugmentData* AppliedAug = SkillComp->GetAppliedAugment(Pair.Key))
-				{
-					SlotElement = AppliedAug->GetElementTag();
-				}
-			}
-
-			if (SlotElement.IsValid())
-			{
-				OwnedElementCounts.FindOrAdd(SlotElement) += 1;
-			}
+			AvailableSlots.Add(Pair.Key);
 		}
 	}
 	if (AvailableSlots.Num() == 0)
@@ -410,47 +339,48 @@ TArray<FRLRewardData> URLRewardSubsystem::RollAugments(ARLCharacter* Character, 
 
 		if (Candidate.ValidSlots.Num() > 0)
 		{
-			float EffectiveWeight = FMath::Max(0.01f, Augment->SelectionWeight);
-			const FGameplayTag AugmentElement = Augment->GetElementTag();
-			if (AugmentElement.IsValid())
-			{
-				if (const int32* OwnedCount = OwnedElementCounts.Find(AugmentElement))
-				{
-					if (*OwnedCount > 0)
-					{
-						EffectiveWeight *= (1.0f + FMath::Max(0.0f, ElementSynergyWeightBonusPerSkill) * static_cast<float>(*OwnedCount));
-					}
-				}
-			}
-			Candidate.EffectiveWeight = EffectiveWeight;
+			// 가중치: 증강 기본 SelectionWeight × 고른 시너지 태그 개수 보정 (속성 스킬 보유 여부와는 무관)
+			Candidate.EffectiveWeight = FMath::Max(0.01f, Augment->SelectionWeight) * GetSynergyWeightMultiplier(Augment->SynergyTag);
 			Candidates.Add(MoveTemp(Candidate));
 		}
 	}
 
 	const int32 DesiredCount = FMath::Min(Count, Candidates.Num());
+	TSet<FGameplayTag> UsedSynergyTags;
 	for (int32 PickIndex = 0; PickIndex < DesiredCount; ++PickIndex)
 	{
-		float TotalWeight = 0.0f;
-		for (const FAugmentCandidate& Cand : Candidates)
-		{
-			TotalWeight += Cand.EffectiveWeight;
-		}
-
-		float RandomWeight = FMath::FRandRange(0.0f, TotalWeight);
-		int32 ChosenIdx = 0;
+		// 이번 추첨에서 아직 안 나온 시너지 태그의 증강만 후보로 (없으면 예외적으로 전체 허용)
+		TArray<int32> PickableIndices;
 		for (int32 i = 0; i < Candidates.Num(); ++i)
 		{
-			const float W = Candidates[i].EffectiveWeight;
-			if (RandomWeight <= W)
+			const FGameplayTag& Tag = Candidates[i].Augment->SynergyTag;
+			if (!Tag.IsValid() || !UsedSynergyTags.Contains(Tag))
 			{
-				ChosenIdx = i;
-				break;
+				PickableIndices.Add(i);
 			}
-			RandomWeight -= W;
 		}
+		if (PickableIndices.Num() == 0)
+		{
+			for (int32 i = 0; i < Candidates.Num(); ++i)
+			{
+				PickableIndices.Add(i);
+			}
+		}
+
+		TArray<float> Weights;
+		Weights.Reserve(PickableIndices.Num());
+		for (const int32 Index : PickableIndices)
+		{
+			Weights.Add(Candidates[Index].EffectiveWeight);
+		}
+		const int32 ChosenIdx = PickableIndices[PickWeightedIndex(Weights)];
 
 		const FAugmentCandidate Chosen = Candidates[ChosenIdx];
 		Candidates.RemoveAtSwap(ChosenIdx);
+		if (Chosen.Augment->SynergyTag.IsValid())
+		{
+			UsedSynergyTags.Add(Chosen.Augment->SynergyTag);
+		}
 
 		const ESkillSlot ChosenSlot = Chosen.ValidSlots[FMath::RandRange(0, Chosen.ValidSlots.Num() - 1)];
 		const URLSkillData* TargetSkill = SkillComp->GetOriginalSkill(ChosenSlot);
@@ -624,7 +554,146 @@ void URLRewardSubsystem::RecordAcquiredReward(const FRLRewardData& Reward)
 	}
 
 	LogSynergyCounts(TEXT("획득"));
+	// 효과 재계산(OnAcquiredRewardsChanged)을 먼저 끝낸 뒤 단계 변화 알림
 	OnAcquiredRewardsChanged.Broadcast();
+	RefreshSynergyTiers(/*bBroadcast=*/true);
+}
+
+int32 URLRewardSubsystem::GetSynergyTier(FGameplayTag SynergyTag) const
+{
+	return URLSynergyLibrary::GetSynergyTierForCount(GetSynergyCount(SynergyTag));
+}
+
+float URLRewardSubsystem::GetSynergyWeightMultiplier(FGameplayTag SynergyTag) const
+{
+	if (!SynergyTag.IsValid())
+	{
+		return 1.0f;
+	}
+
+	// 최종 단계를 찍은 태그는 보정 없이 기본 확률의 절반
+	if (GetSynergyTier(SynergyTag) >= URLSynergyLibrary::GetSynergyMaxTier())
+	{
+		return FMath::Max(0.0f, MaxTierWeightMultiplier);
+	}
+
+	// 고른 태그 1장당 +25%, 최대 2배
+	const float Multiplier = 1.0f + FMath::Max(0.0f, SynergyWeightBonusPerCard) * static_cast<float>(GetSynergyCount(SynergyTag));
+	return FMath::Min(Multiplier, FMath::Max(1.0f, SynergyWeightMaxMultiplier));
+}
+
+namespace
+{
+	// 테스트 명령으로 더한 카드의 RewardID 접두어 (실제 카드와 구분해 초기화할 때 사용)
+	const TCHAR* DebugSynergyRewardPrefix = TEXT("Debug_Synergy_");
+
+	FName MakeDebugSynergyRewardID(const FGameplayTag& Tag)
+	{
+		return FName(*FString::Printf(TEXT("%s%s"), DebugSynergyRewardPrefix, *Tag.ToString()));
+	}
+
+	bool IsDebugSynergyReward(const FRLAcquiredReward& Entry)
+	{
+		return Entry.Reward.RewardID.ToString().StartsWith(DebugSynergyRewardPrefix);
+	}
+}
+
+FGameplayTag URLRewardSubsystem::FindSynergyTagByName(const FString& Name)
+{
+	const FString Trimmed = Name.TrimStartAndEnd();
+	if (Trimmed.IsEmpty())
+	{
+		return FGameplayTag();
+	}
+
+	for (const FGameplayTag& Tag : URLSynergyLibrary::GetAllSynergyTags())
+	{
+		const FString TagName = Tag.ToString();                 // Synergy.Fire
+		FString Leaf;
+		TagName.Split(TEXT("."), nullptr, &Leaf, ESearchCase::IgnoreCase, ESearchDir::FromEnd); // Fire
+		if (Trimmed.Equals(TagName, ESearchCase::IgnoreCase)
+			|| Trimmed.Equals(Leaf, ESearchCase::IgnoreCase)
+			|| Trimmed.Equals(URLSynergyLibrary::GetSynergyDisplayName(Tag).ToString()))
+		{
+			return Tag;
+		}
+	}
+	return FGameplayTag();
+}
+
+void URLRewardSubsystem::DebugAddSynergyCount(FGameplayTag SynergyTag, int32 Count)
+{
+	if (!URLSynergyLibrary::GetAllSynergyTags().Contains(SynergyTag) || Count <= 0)
+	{
+		UE_LOG(LogRogueLikeTopView, Warning, TEXT("[Synergy] 테스트 추가 실패: 태그 '%s', 개수 %d"), *SynergyTag.ToString(), Count);
+		return;
+	}
+
+	const FName DebugID = MakeDebugSynergyRewardID(SynergyTag);
+	FRLAcquiredReward* Existing = AcquiredRewards.FindByPredicate([&DebugID](const FRLAcquiredReward& Entry)
+	{
+		return Entry.Reward.RewardID == DebugID;
+	});
+
+	if (Existing)
+	{
+		Existing->Count += Count;
+	}
+	else
+	{
+		FRLAcquiredReward& NewEntry = AcquiredRewards.AddDefaulted_GetRef();
+		NewEntry.Reward.RewardID = DebugID;
+		NewEntry.Reward.RewardName = FText::Format(NSLOCTEXT("RLSynergy", "DebugCardName", "[테스트] {0} 시너지"),
+			URLSynergyLibrary::GetSynergyDisplayName(SynergyTag));
+		NewEntry.Reward.Description = NSLOCTEXT("RLSynergy", "DebugCardDesc", "테스트 명령으로 더한 시너지 개수 (스탯 효과 없음)");
+		NewEntry.Reward.SynergyTag = SynergyTag;
+		NewEntry.Reward.SelectionWeight = 0.0f;
+		NewEntry.Count = Count;
+	}
+
+	LogSynergyCounts(TEXT("테스트 추가"));
+	// 실제 획득(RecordAcquiredReward)과 같은 순서: 효과 재계산 → 단계 변화 알림
+	OnAcquiredRewardsChanged.Broadcast();
+	RefreshSynergyTiers(/*bBroadcast=*/true);
+}
+
+void URLRewardSubsystem::DebugResetSynergyCounts(FGameplayTag SynergyTag)
+{
+	const int32 Removed = AcquiredRewards.RemoveAll([&SynergyTag](const FRLAcquiredReward& Entry)
+	{
+		return IsDebugSynergyReward(Entry) && (!SynergyTag.IsValid() || Entry.Reward.SynergyTag == SynergyTag);
+	});
+
+	if (Removed > 0)
+	{
+		LogSynergyCounts(TEXT("테스트 초기화"));
+		OnAcquiredRewardsChanged.Broadcast();
+	}
+	RefreshSynergyTiers(/*bBroadcast=*/false);
+}
+
+void URLRewardSubsystem::RefreshSynergyTiers(bool bBroadcast)
+{
+	for (const FGameplayTag& Tag : URLSynergyLibrary::GetAllSynergyTags())
+	{
+		const int32 NewTier = GetSynergyTier(Tag);
+		int32& CachedTier = CachedSynergyTiers.FindOrAdd(Tag);
+		if (CachedTier == NewTier)
+		{
+			continue;
+		}
+
+		const int32 OldTier = CachedTier;
+		CachedTier = NewTier;
+
+		UE_LOG(LogRogueLikeTopView, Log, TEXT("[Synergy] %s 단계 %d → %d%s"), *Tag.ToString(), OldTier, NewTier,
+			bBroadcast ? TEXT("") : TEXT(" (복원/초기화, 알림 없음)"));
+
+		if (bBroadcast)
+		{
+			OnSynergyTierChanged.Broadcast(Tag, NewTier, OldTier);
+		}
+	}
 }
 
 int32 URLRewardSubsystem::GetSynergyCount(FGameplayTag SynergyTag) const
@@ -691,11 +760,13 @@ void URLRewardSubsystem::ResetAcquiredRewards()
 {
 	if (AcquiredRewards.Num() == 0)
 	{
+		RefreshSynergyTiers(/*bBroadcast=*/false);
 		return;
 	}
 
 	AcquiredRewards.Reset();
 	OnAcquiredRewardsChanged.Broadcast();
+	RefreshSynergyTiers(/*bBroadcast=*/false);
 }
 
 void URLRewardSubsystem::RestoreAcquiredRewards(const TArray<FRLAcquiredReward>& InRewards)
@@ -708,6 +779,7 @@ void URLRewardSubsystem::RestoreAcquiredRewards(const TArray<FRLAcquiredReward>&
 
 	LogSynergyCounts(TEXT("복원"));
 	OnAcquiredRewardsChanged.Broadcast();
+	RefreshSynergyTiers(/*bBroadcast=*/false);
 }
 
 void URLRewardSubsystem::BuildDefaultRewardPool()

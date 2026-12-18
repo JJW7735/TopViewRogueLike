@@ -16,6 +16,7 @@ class URLSkillData;
 class URLStatComponent;
 class URLInventoryComponent;
 class URLElementStatusComponent;
+class URLSynergyComponent;
 class ARLPortal;
 class ARLRewardChest;
 class URLRewardSelectWidget;
@@ -45,6 +46,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Combat|Element")
 	URLElementStatusComponent* GetElementStatusComponent() const { return ElementStatusComp; }
+
+	UFUNCTION(BlueprintPure, Category = "Synergy")
+	URLSynergyComponent* GetSynergyComponent() const { return SynergyComp; }
 
 	UFUNCTION(BlueprintPure, Category = "Combat")
 	URLHealthComponent* GetHealthComponent() const { return HealthComp; }
@@ -329,6 +333,19 @@ public:
 	UFUNCTION(BlueprintCallable, Exec, Category = "Cheat|Stats")
 	void TestAddExp(float Amount = 100.0f);
 
+	// ★ 시너지 테스트용 콘솔 명령어 (예: TestAddSynergy Fire 4 / TestAddSynergy 수호 12)
+	// 해당 태그 카드를 Count장 고른 것처럼 처리 (단계 알림 + 효과 재계산). 태그: Fire/Ice/Lightning/Might/Arcane/Guard 또는 한글 이름
+	UFUNCTION(BlueprintCallable, Exec, Category = "Cheat|Synergy")
+	void TestAddSynergy(const FString& Tag, int32 Count = 4);
+
+	// TestAddSynergy로 더한 개수를 지웁니다 (실제로 고른 카드는 유지). 태그를 비우거나 All이면 전체
+	UFUNCTION(BlueprintCallable, Exec, Category = "Cheat|Synergy")
+	void TestResetSynergy(const FString& Tag = TEXT(""));
+
+	// 태그별 현재 시너지 개수/단계를 로그와 화면에 출력
+	UFUNCTION(BlueprintCallable, Exec, Category = "Cheat|Synergy")
+	void TestShowSynergy();
+
 	// ★ 상점 시스템 테스트용 콘솔 명령어
 	UFUNCTION(BlueprintCallable, Exec, Category = "Cheat|Shop")
 	void TestOpenShop();
@@ -396,6 +413,10 @@ protected:
 	// ★ 추가: 속성 상태이상 컴포넌트 (화염/냉기/번개)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	URLElementStatusComponent* ElementStatusComp;
+
+	// ★ 시너지 단계 스탯 효과 (무력/비전/수호). 플레이어 팀일 때만 동작
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	URLSynergyComponent* SynergyComp;
 
 	// ★ GAS: 어빌리티 시스템 + 전투 스탯 (HealthComp/StatComp를 단계적으로 대체 중)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
