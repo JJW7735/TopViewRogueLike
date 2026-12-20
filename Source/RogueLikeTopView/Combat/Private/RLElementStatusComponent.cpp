@@ -166,6 +166,8 @@ void URLElementStatusComponent::OnBurnTick()
 	URLCombatFeedbackSubsystem* FeedbackSub = URLCombatFeedbackSubsystem::Get(OwnerChar);
 	if (FeedbackSub)
 	{
+		// 직전 스킬의 치명타 표시가 화상 틱 숫자에 붙지 않도록 비치명타 컨텍스트를 푸시 (폭발/연쇄와 동일)
+		FeedbackSub->PushDamageContext(BurnTickDamage.DamageCauser, BurnTickDamage, nullptr);
 		FeedbackSub->BeginSuppressFeedback();
 	}
 	OwnerChar->ReceiveCustomDamageAtLocation(BurnTickDamage, OwnerChar->GetActorLocation());

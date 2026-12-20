@@ -66,19 +66,24 @@ void URLGA_Skill_Projectile::ActivateSkill()
 	if (Skill->ProjectileClass)
 	{
 		const FVector SpawnLoc = Caster->GetActorLocation() + (Caster->GetActorForwardVector() * Skill->ProjectileSpawnForwardOffset);
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.Owner = Caster;
-		SpawnParams.Instigator = Caster;
+		const FTransform SpawnTransform(Caster->GetActorRotation(), SpawnLoc);
 
-		if (ARLProjectile* Projectile = Caster->GetWorld()->SpawnActor<ARLProjectile>(Skill->ProjectileClass, SpawnLoc, Caster->GetActorRotation(), SpawnParams))
+		// 바로 앞의 적은 스폰 도중에 맞으므로(초기 오버랩), 피해 데이터를 먼저 넣고 스폰을 끝냄
+		if (ARLProjectile* Projectile = Caster->GetWorld()->SpawnActorDeferred<ARLProjectile>(Skill->ProjectileClass, SpawnTransform, Caster, Caster))
 		{
 			Projectile->DamageData = BuildDamageData(Caster, Skill);
 			Projectile->SourceSkill = Skill;
-			Projectile->MovementComp->Velocity = Caster->GetActorRotation().Vector() * Skill->ProjectileSpeed;
+			Projectile->FinishSpawning(SpawnTransform);
 
-			if (URLCombatFeedbackSubsystem* FeedbackSub = URLCombatFeedbackSubsystem::Get(Caster))
+			// 스폰과 동시에 적중해 이미 파괴됐을 수 있음
+			if (IsValid(Projectile))
 			{
-				FeedbackSub->RegisterDamageSourceActor(Projectile, Caster, Projectile->DamageData, Skill);
+				Projectile->MovementComp->Velocity = SpawnTransform.GetRotation().Vector() * Skill->ProjectileSpeed;
+
+				if (URLCombatFeedbackSubsystem* FeedbackSub = URLCombatFeedbackSubsystem::Get(Caster))
+				{
+					FeedbackSub->RegisterDamageSourceActor(Projectile, Caster, Projectile->DamageData, Skill);
+				}
 			}
 		}
 	}

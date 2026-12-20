@@ -95,7 +95,11 @@ void URLSaveSubsystem::FillRunData(ARLCharacter* PlayerCharacter, FName InCurren
 		CurrentRunData.PlayerRotation = FRotator::ZeroRotator;
 
 		// 2. 전투 중 소모된 체력을 최대 체력으로 회복하여 라운드 시작 컨디션 제공
-		CurrentRunData.Health.CurrentHealth = CurrentRunData.Health.MaxHealth;
+		//    (Health.MaxHealth는 아이템/시너지 보너스를 뺀 기본값이라 쓰면 안 됨)
+		if (const URLHealthComponent* HealthComp = PlayerCharacter->GetHealthComponent())
+		{
+			CurrentRunData.Health.CurrentHealth = HealthComp->MaxHealth;
+		}
 
 		// 3. 전투 중이었으므로 해당 스테이지는 미클리어 상태
 		CurrentRunData.bIsStageCleared = false;

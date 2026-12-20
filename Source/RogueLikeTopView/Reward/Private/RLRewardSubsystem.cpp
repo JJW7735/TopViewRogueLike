@@ -445,6 +445,7 @@ bool URLRewardSubsystem::ApplyReward(ARLCharacter* TargetCharacter, const FRLRew
 	URLStatComponent* StatComp = TargetCharacter->GetStatComponent();
 	URLHealthComponent* HealthComp = TargetCharacter->FindComponentByClass<URLHealthComponent>();
 
+	float HealPercent = 0.0f;
 	for (const FRLStatBonus& Bonus : Reward.StatBonuses)
 	{
 		// 전투 스탯 8종은 StatComp가 처리 (클램프/이동속도 반영 포함)
@@ -463,11 +464,7 @@ bool URLRewardSubsystem::ApplyReward(ARLCharacter* TargetCharacter, const FRLRew
 			break;
 
 		case ERLTargetStat::HealPercent:
-			if (HealthComp)
-			{
-				const float HealAmount = HealthComp->MaxHealth * (Bonus.Value / 100.0f);
-				HealthComp->Heal(HealAmount);
-			}
+			HealPercent += Bonus.Value;
 			break;
 
 		default:
@@ -488,6 +485,12 @@ bool URLRewardSubsystem::ApplyReward(ARLCharacter* TargetCharacter, const FRLRew
 	}
 
 	RecordAcquiredReward(Reward);
+
+	// 회복은 기록 뒤에: 이 카드로 수호 시너지 최대 체력이 늘어도 늘어난 최대치 기준으로 회복되도록
+	if (HealthComp && HealPercent > 0.0f)
+	{
+		HealthComp->Heal(HealthComp->MaxHealth * (HealPercent / 100.0f));
+	}
 
 	OnRewardApplied.Broadcast(TargetCharacter, Reward);
 	return true;

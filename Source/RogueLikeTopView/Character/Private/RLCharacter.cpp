@@ -1976,20 +1976,20 @@ void ARLCharacter::SpawnProjectileAttack(TSubclassOf<AActor> ProjectileClass, fl
     }
 
     FVector SpawnLoc = GetActorLocation() + (GetActorForwardVector() * ForwardOffset);
-    FActorSpawnParameters SpawnParams;
-    SpawnParams.Owner = this;
-    SpawnParams.Instigator = this;
-    SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    const FTransform SpawnTransform(GetActorRotation(), SpawnLoc);
 
-    if (ARLProjectile* SpawnedProjectile = GetWorld()->SpawnActor<ARLProjectile>(ProjectileClass, SpawnLoc, GetActorRotation(), SpawnParams))
+    // 바로 앞의 대상은 스폰 도중에 맞으므로(초기 오버랩), 피해 데이터를 먼저 넣고 스폰을 끝냄
+    if (ARLProjectile* SpawnedProjectile = GetWorld()->SpawnActorDeferred<ARLProjectile>(ProjectileClass, SpawnTransform, this, this, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
     {
         FRLDamageData FinalDamage = DamageData;
         FinalDamage.DamageCauser = this;
         SpawnedProjectile->DamageData = FinalDamage;
+        SpawnedProjectile->FinishSpawning(SpawnTransform);
 
-        if (SpawnedProjectile->MovementComp)
+        // 스폰과 동시에 적중해 이미 파괴됐을 수 있음
+        if (IsValid(SpawnedProjectile) && SpawnedProjectile->MovementComp)
         {
-            SpawnedProjectile->MovementComp->Velocity = GetActorRotation().Vector() * ProjectileSpeed;
+            SpawnedProjectile->MovementComp->Velocity = SpawnTransform.GetRotation().Vector() * ProjectileSpeed;
         }
     }
 }
