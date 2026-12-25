@@ -12,6 +12,30 @@
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
+#include "EngineUtils.h"
+
+namespace
+{
+	// 상자 등록 해제. 범위가 겹친 다른 상자 안에 아직 서 있으면 그 상자로 넘겨준다
+	void ReleaseNearbyChest(ARLCharacter* PlayerChar, const ARLRewardChest* Chest)
+	{
+		if (PlayerChar->GetNearbyChest() != Chest)
+		{
+			return;
+		}
+
+		ARLRewardChest* NextChest = nullptr;
+		for (TActorIterator<ARLRewardChest> It(PlayerChar->GetWorld()); It; ++It)
+		{
+			if (*It != Chest && !It->IsOpen() && It->IsOverlappingActor(PlayerChar))
+			{
+				NextChest = *It;
+				break;
+			}
+		}
+		PlayerChar->SetNearbyChest(NextChest);
+	}
+}
 
 ARLRewardChest::ARLRewardChest()
 {
@@ -143,7 +167,7 @@ void ARLRewardChest::OnOverlapEnd(UPrimitiveComponent* OverlappedComp, AActor* O
 	{
 		if (CurrentOverlappedPlayer == PlayerChar)
 		{
-			PlayerChar->SetNearbyChest(nullptr);
+			ReleaseNearbyChest(PlayerChar, this);
 			CurrentOverlappedPlayer = nullptr;
 		}
 	}
@@ -172,7 +196,7 @@ void ARLRewardChest::OpenChest(ARLCharacter* Interactor)
 	bIsOpen = true;
 
 	// 상호작용 등록 해제
-	Interactor->SetNearbyChest(nullptr);
+	ReleaseNearbyChest(Interactor, this);
 	CurrentOverlappedPlayer = nullptr;
 
 	// 뚜껑 회전 연출
