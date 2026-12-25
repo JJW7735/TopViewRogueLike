@@ -145,6 +145,9 @@ public:
 	void NotifyCharacterDamaged(ARLCharacter* Victim, float Damage, AActor* DamageCauser);
 	void NotifyCharacterDied(ARLCharacter* DeadCharacter);
 
+	/** 재생 중인 피격 플래시 오버레이를 즉시 끕니다. 메시 오버레이를 저장/교체하기 전에 호출해야 플래시가 원래 값으로 저장되지 않습니다. */
+	void ClearHitFlashOverlay(const ACharacter* Character);
+
 	/** 화상 DoT 틱 등 보조 피해에서 역경직/카메라 쉐이크를 일시 억제할 때 사용 (짝으로 호출) */
 	void BeginSuppressFeedback() { ++SuppressFeedbackDepth; }
 	void EndSuppressFeedback() { SuppressFeedbackDepth = FMath::Max(0, SuppressFeedbackDepth - 1); }

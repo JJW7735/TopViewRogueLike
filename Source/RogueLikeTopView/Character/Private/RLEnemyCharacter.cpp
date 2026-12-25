@@ -1,5 +1,6 @@
 #include "RLEnemyCharacter.h"
 #include "RLHealthComponent.h"
+#include "RLCombatFeedbackSubsystem.h"
 #include "RLStatComponent.h"
 #include "RLRewardChest.h"
 #include "RLItemDrop.h"
@@ -572,6 +573,10 @@ void ARLEnemyCharacter::SetSoulCrackWindowVisual(bool bOpen)
 			if (!SoulCrackWindowOverlayMaterial)
 			{
 				SoulCrackWindowOverlayMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Effect/Material/M_SoulCrack_Overlay.M_SoulCrack_Overlay"));
+			}
+			if (URLCombatFeedbackSubsystem* FeedbackSub = URLCombatFeedbackSubsystem::Get(this))
+			{
+				FeedbackSub->ClearHitFlashOverlay(this);
 			}
 			SavedOverlayMaterial = MeshComp->GetOverlayMaterial();
 			MeshComp->SetOverlayMaterial(SoulCrackWindowOverlayMaterial);
@@ -2430,6 +2435,10 @@ void ARLEnemyCharacter::SetVanishVisual(float Alpha)
 
 	if (!bVanishOverlayApplied)
 	{
+		if (URLCombatFeedbackSubsystem* FeedbackSub = URLCombatFeedbackSubsystem::Get(this))
+		{
+			FeedbackSub->ClearHitFlashOverlay(this);
+		}
 		VanishSavedOverlay = MeshComp->GetOverlayMaterial();
 		VanishOverlayMID = UMaterialInstanceDynamic::Create(VanishPattern.VanishOverlayMaterial, this);
 		MeshComp->SetOverlayMaterial(VanishOverlayMID);

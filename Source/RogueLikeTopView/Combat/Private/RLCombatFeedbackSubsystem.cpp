@@ -1063,6 +1063,18 @@ void URLCombatFeedbackSubsystem::NotifyCharacterDied(ARLCharacter* DeadCharacter
 	}
 }
 
+void URLCombatFeedbackSubsystem::ClearHitFlashOverlay(const ACharacter* Character)
+{
+	for (FRLActiveMeshImpact& Impact : ActiveMeshImpacts)
+	{
+		if (Impact.bAppliedOverlay && Impact.Character.Get() == Character)
+		{
+			Character->GetMesh()->SetOverlayMaterial(nullptr);
+			Impact.bAppliedOverlay = false;
+		}
+	}
+}
+
 void URLCombatFeedbackSubsystem::ApplyHitStop(AActor* TargetActor, float Duration, float TimeDilation)
 {
 	if (!TargetActor || Duration <= 0.0f)
