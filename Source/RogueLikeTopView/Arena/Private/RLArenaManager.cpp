@@ -362,6 +362,7 @@ void ARLArenaManager::SpawnSingleEnemy(TSubclassOf<ARLEnemyCharacter> EnemyClass
 	{
 		ActiveEnemies.Add(Enemy);
 		Enemy->OnEnemyDied.AddUniqueDynamic(this, &ARLArenaManager::HandleEnemyDied);
+		Enemy->OnDestroyed.AddUniqueDynamic(this, &ARLArenaManager::HandleEnemyDestroyed);
 	}
 	else
 	{
@@ -511,6 +512,16 @@ void ARLArenaManager::HandleEnemyDied(ARLEnemyCharacter* DeadEnemy)
 	if (RemainingEnemies <= 0 && SpawnQueue.IsEmpty())
 	{
 		CompleteCurrentWave();
+	}
+}
+
+void ARLArenaManager::HandleEnemyDestroyed(AActor* DestroyedActor)
+{
+	// 정상 사망한 적은 HandleEnemyDied에서 이미 목록에서 빠졌으므로 중복 집계되지 않음
+	ARLEnemyCharacter* Enemy = Cast<ARLEnemyCharacter>(DestroyedActor);
+	if (Enemy && ActiveEnemies.Contains(Enemy))
+	{
+		HandleEnemyDied(Enemy);
 	}
 }
 
@@ -855,15 +866,17 @@ void ARLArenaManager::ResetArena()
 		World->GetTimerManager().ClearTimer(SpawnIntervalTimerHandle);
 	}
 
-	for (TWeakObjectPtr<ARLEnemyCharacter> EnemyPtr : ActiveEnemies)
+	// 목록을 먼저 비워야 Destroy가 HandleEnemyDestroyed에서 처치로 집계되지 않음
+	const TArray<TWeakObjectPtr<ARLEnemyCharacter>> EnemiesToDestroy = MoveTemp(ActiveEnemies);
+	ActiveEnemies.Empty();
+	SpawnQueue.Empty();
+	for (TWeakObjectPtr<ARLEnemyCharacter> EnemyPtr : EnemiesToDestroy)
 	{
 		if (EnemyPtr.IsValid())
 		{
 			EnemyPtr->Destroy();
 		}
 	}
-	ActiveEnemies.Empty();
-	SpawnQueue.Empty();
 
 	CleanupArenaSpawnedActors();
 
@@ -906,8 +919,7 @@ void ARLArenaManager::TestClearCurrentWave()
 	{
 		if (EnemyPtr.IsValid())
 		{
-			EnemyPtr->Destroy();
-			HandleEnemyDied(EnemyPtr.Get());
+			EnemyPtr->Destroy(); // 집계는 HandleEnemyDestroyed가 처리
 		}
 	}
 }

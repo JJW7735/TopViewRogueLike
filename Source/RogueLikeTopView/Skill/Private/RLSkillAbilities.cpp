@@ -443,10 +443,9 @@ void URLGA_Skill_GroundTarget::Detonate()
 
 	if (Skill->GroundActorClass)
 	{
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.Owner = Caster;
-		SpawnParams.Instigator = Caster;
-		if (AActor* GroundActor = Caster->GetWorld()->SpawnActor<AActor>(Skill->GroundActorClass, TargetLocation, FRotator::ZeroRotator, SpawnParams))
+		// 스폰하는 순간 겹친 적에게도 스킬 피해가 들어가도록, 피해 정보를 채운 뒤 스폰을 마무리
+		const FTransform SpawnTransform(TargetLocation);
+		if (AActor* GroundActor = Caster->GetWorld()->SpawnActorDeferred<AActor>(Skill->GroundActorClass, SpawnTransform, Caster, Caster))
 		{
 			const FRLDamageData EvaluatedDamage = BuildDamageData(Caster, Skill);
 			if (ARLGroundAreaEffect* GroundEffect = Cast<ARLGroundAreaEffect>(GroundActor))
@@ -458,6 +457,7 @@ void URLGA_Skill_GroundTarget::Detonate()
 			{
 				FeedbackSub->RegisterDamageSourceActor(GroundActor, Caster, EvaluatedDamage, Skill);
 			}
+			GroundActor->FinishSpawning(SpawnTransform);
 		}
 	}
 	else

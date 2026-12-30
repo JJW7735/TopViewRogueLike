@@ -53,7 +53,8 @@ void ARLShopStation::BeginPlay()
 			InteractionSphere->GetOverlappingActors(OverlappingActors, ARLCharacter::StaticClass());
 			for (AActor* Actor : OverlappingActors)
 			{
-				if (ARLCharacter* PlayerChar = Cast<ARLCharacter>(Actor))
+				ARLCharacter* PlayerChar = Cast<ARLCharacter>(Actor);
+				if (PlayerChar && (PlayerChar->TeamID == ERLTeam::Player || PlayerChar->IsPlayerControlled()))
 				{
 					CurrentOverlappedPlayer = PlayerChar;
 					PlayerChar->SetNearbyShop(this);
@@ -83,7 +84,9 @@ void ARLShopStation::OnOverlapBegin(UPrimitiveComponent* OverlappedComp, AActor*
 	UPrimitiveComponent* OtherComp, int32 OtherBodyIndex,
 	bool bFromSweep, const FHitResult& SweepResult)
 {
-	if (ARLCharacter* PlayerChar = Cast<ARLCharacter>(OtherActor))
+	// 몬스터가 지나가며 등록을 덮어쓰면 플레이어가 멀어져도 상호작용이 해제되지 않으므로 플레이어만 받음
+	ARLCharacter* PlayerChar = Cast<ARLCharacter>(OtherActor);
+	if (PlayerChar && (PlayerChar->TeamID == ERLTeam::Player || PlayerChar->IsPlayerControlled()))
 	{
 		CurrentOverlappedPlayer = PlayerChar;
 		PlayerChar->SetNearbyShop(this);

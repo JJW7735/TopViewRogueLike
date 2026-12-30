@@ -329,6 +329,10 @@ protected:
 	UFUNCTION()
 	void HandleEnemyDied(ARLEnemyCharacter* DeadEnemy);
 
+	/** 사망 처리 없이 제거된 적(맵 밖 낙하 등)도 처치로 집계해 웨이브가 멈추지 않게 함 */
+	UFUNCTION()
+	void HandleEnemyDestroyed(AActor* DestroyedActor);
+
 	void ProcessSpawnQueue();
 	void SpawnSingleEnemy(TSubclassOf<ARLEnemyCharacter> EnemyClass, int32 PreferredPointIndex);
 	FVector GetSpawnLocation(int32 PointIndex, FRotator& OutRotation) const;

@@ -273,6 +273,12 @@ void ARLCharacter::BeginPlay()
                     RewardSys->ResetAcquiredRewards();
                 }
 
+                // 사망 시점의 ResetShop은 죽은 캐릭터의 유물을 보유품으로 보고 진열에서 빼므로, 새 캐릭터 기준으로 다시 진열
+                if (URLShopSubsystem* ShopSub = URLShopSubsystem::Get(this))
+                {
+                    ShopSub->ResetShop();
+                }
+
                 // ★ 새 런 시작 시 시작 증강 3지선다 팝업 (메인 메뉴 제외, 이어하기/포탈 이동 분기에서는 실행되지 않음)
                 if (bShowStartingAugmentOnNewRun && !CurrentMap.Contains(TEXT("MainMenu"), ESearchCase::IgnoreCase))
                 {
@@ -1397,15 +1403,22 @@ void ARLCharacter::UpdateAttackTelegraph(float DeltaTime)
             }
         }
     }
-    else if (bShouldShow && bTelegraphVisible && TelegraphShape == ETelegraphShape::Box
+    else if (bShouldShow && bTelegraphVisible && TelegraphShape != ETelegraphShape::Location
         && !FMath::IsNearlyEqual(GetAttackHitScale(ActiveWindowIndex), TelegraphShownScale))
     {
         // ★ 연타처럼 히트 구간이 붙어 있으면 데칼이 꺼지지 않고 다음 히트로 넘어가서, 처음 뜰 때 계산한 크기가
         // 계속 유지됨. 이번 히트의 배율이 달라졌으면(HitRangeScales/연타 바퀴별 증가) 방향은 그대로 두고 크기만 다시 그림
         TelegraphShownScale = GetAttackHitScale(ActiveWindowIndex);
-        FVector ScaledExtent = TelegraphBoxExtent * TelegraphShownScale;
-        ScaledExtent.Y *= GetAttackHitWidthScale(ActiveWindowIndex);
-        ShowBoxAttackIndicator(ScaledExtent, TelegraphForwardOffset * TelegraphShownScale, TelegraphMaterial);
+        if (TelegraphShape == ETelegraphShape::Sector)
+        {
+            ShowSectorAttackIndicator(TelegraphRadius * TelegraphShownScale, TelegraphSafeZoneAngle, TelegraphMaterial, TelegraphInnerSafeRadius);
+        }
+        else
+        {
+            FVector ScaledExtent = TelegraphBoxExtent * TelegraphShownScale;
+            ScaledExtent.Y *= GetAttackHitWidthScale(ActiveWindowIndex);
+            ShowBoxAttackIndicator(ScaledExtent, TelegraphForwardOffset * TelegraphShownScale, TelegraphMaterial);
+        }
     }
     else if (!bShouldShow && bTelegraphVisible)
     {
